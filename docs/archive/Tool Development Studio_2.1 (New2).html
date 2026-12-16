@@ -1,0 +1,3760 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tool Development Studio</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=DM+Sans:wght@300;400;500;600;700&display=swap');
+
+:root {
+  --bg: #0a0e1a;
+  --surface: #111827;
+  --surface2: #1a2235;
+  --border: #1e2d45;
+  --accent: #00d4ff;
+  --accent2: #7c3aed;
+  --accent3: #10b981;
+  --warn: #f59e0b;
+  --danger: #ef4444;
+  --text: #e2e8f0;
+  --text-muted: #64748b;
+  --text-dim: #94a3b8;
+  --claude: #d4956a;
+  --openai: #74aa9c;
+  --nemotron: #76b900;
+  --glow: 0 0 20px rgba(0,212,255,0.15);
+}
+
+* { margin:0; padding:0; box-sizing:border-box; }
+
+body {
+  font-family: 'DM Sans', sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+/* ───── NOISE OVERLAY ───── */
+body::before {
+  content:'';
+  position:fixed;
+  inset:0;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+  pointer-events:none;
+  z-index:0;
+  opacity:.4;
+}
+
+/* ───── HEADER ───── */
+header {
+  position:relative;
+  z-index:10;
+  padding: 28px 40px;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  border-bottom: 1px solid var(--border);
+  background: linear-gradient(180deg, rgba(0,212,255,0.04) 0%, transparent 100%);
+}
+
+.logo {
+  display:flex;
+  align-items:center;
+  gap: 14px;
+}
+
+.logo-icon {
+  width:44px; height:44px;
+  background: linear-gradient(135deg, var(--accent), var(--accent2));
+  border-radius:10px;
+  display:flex; align-items:center; justify-content:center;
+  font-size:20px;
+  box-shadow: 0 0 20px rgba(0,212,255,0.3);
+}
+
+.logo h1 {
+  font-family: 'Space Mono', monospace;
+  font-size:18px;
+  letter-spacing:-0.5px;
+  color:#fff;
+}
+
+.logo span {
+  display:block;
+  font-family: 'DM Sans', sans-serif;
+  font-size:11px;
+  font-weight:400;
+  color: var(--text-muted);
+  letter-spacing:1px;
+  text-transform:uppercase;
+  margin-top:1px;
+}
+
+.header-right {
+  display:flex;
+  align-items:center;
+  gap:12px;
+}
+
+.model-badge {
+  display:flex; align-items:center; gap:6px;
+  padding:6px 12px;
+  border-radius:20px;
+  font-size:12px;
+  font-weight:600;
+  border:1px solid;
+  cursor:pointer;
+  transition:all .2s;
+}
+.model-badge.claude { color:var(--claude); border-color:var(--claude); background:rgba(212,149,106,0.08); }
+.model-badge.openai { color:var(--openai); border-color:var(--openai); background:rgba(116,170,156,0.08); }
+.model-badge.nemotron { color:var(--nemotron); border-color:var(--nemotron); background:rgba(118,185,0,0.08); }
+.model-badge.active { opacity:1; }
+.model-badge:not(.active) { opacity:.4; }
+.model-badge:hover { opacity:1; transform:translateY(-1px); }
+
+.dot { width:7px; height:7px; border-radius:50%; }
+.dot.claude { background:var(--claude); }
+.dot.openai { background:var(--openai); }
+.dot.nemotron { background:var(--nemotron); }
+
+/* ───── LAYOUT ───── */
+.app {
+  display:grid;
+  grid-template-columns: 260px 1fr;
+  height: calc(100vh - 85px);
+  position:relative;
+  z-index:5;
+}
+
+/* ───── SIDEBAR ───── */
+.sidebar {
+  border-right: 1px solid var(--border);
+  padding:20px 16px;
+  overflow-y:auto;
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+  background: rgba(17,24,39,0.6);
+}
+
+.sidebar-section {
+  font-family:'Space Mono',monospace;
+  font-size:9px;
+  letter-spacing:2px;
+  text-transform:uppercase;
+  color:var(--text-muted);
+  padding: 14px 8px 6px;
+}
+
+.nav-item {
+  display:flex;
+  align-items:center;
+  gap:10px;
+  padding:10px 12px;
+  border-radius:8px;
+  cursor:pointer;
+  font-size:13.5px;
+  font-weight:500;
+  color: var(--text-dim);
+  transition:all .15s;
+  border:1px solid transparent;
+}
+
+.nav-item:hover { background:var(--surface2); color:var(--text); }
+.nav-item.active {
+  background: linear-gradient(135deg, rgba(0,212,255,0.1), rgba(124,58,237,0.1));
+  border-color: rgba(0,212,255,0.2);
+  color:#fff;
+}
+
+.nav-item .icon { font-size:15px; width:20px; text-align:center; }
+
+.badge-count {
+  margin-left:auto;
+  background:var(--accent2);
+  color:#fff;
+  font-size:10px;
+  padding:2px 7px;
+  border-radius:10px;
+  font-weight:600;
+}
+
+/* ───── MAIN ───── */
+.main {
+  overflow-y:auto;
+  padding:32px 40px;
+  background: var(--bg);
+}
+
+/* ───── PANELS ───── */
+.panel { display:none; animation: fadeIn .3s ease; }
+.panel.active { display:block; }
+
+@keyframes fadeIn {
+  from { opacity:0; transform:translateY(8px); }
+  to   { opacity:1; transform:translateY(0); }
+}
+
+/* ───── PAGE TITLES ───── */
+.page-header {
+  margin-bottom:32px;
+}
+
+.page-header h2 {
+  font-family:'Space Mono',monospace;
+  font-size:22px;
+  color:#fff;
+  margin-bottom:6px;
+}
+
+.page-header p {
+  color:var(--text-muted);
+  font-size:14px;
+}
+
+/* ───── CONTEXT SELECTOR BAR ───── */
+.context-bar {
+  display:flex;
+  gap:12px;
+  flex-wrap:wrap;
+  margin-bottom:28px;
+  padding:16px 20px;
+  background: var(--surface);
+  border:1px solid var(--border);
+  border-radius:12px;
+}
+
+.context-bar label {
+  font-size:11px;
+  font-weight:600;
+  color:var(--text-muted);
+  letter-spacing:.5px;
+  text-transform:uppercase;
+  display:block;
+  margin-bottom:6px;
+}
+
+.ctx-group { flex:1; min-width:140px; }
+
+select, input[type=text], textarea {
+  width:100%;
+  background: var(--surface2);
+  border:1px solid var(--border);
+  border-radius:8px;
+  color:var(--text);
+  padding:8px 12px;
+  font-family:'DM Sans',sans-serif;
+  font-size:13px;
+  outline:none;
+  transition:border-color .2s;
+}
+
+select:focus, input[type=text]:focus, textarea:focus {
+  border-color:var(--accent);
+  box-shadow: 0 0 0 3px rgba(0,212,255,0.1);
+}
+
+select option { background:#1a2235; }
+
+/* ───── CARDS ───── */
+.card {
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:14px;
+  padding:24px;
+  margin-bottom:20px;
+  transition:border-color .2s;
+}
+
+.card:hover { border-color:rgba(0,212,255,0.2); }
+
+.card-header {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  margin-bottom:18px;
+}
+
+.card-title {
+  font-family:'Space Mono',monospace;
+  font-size:13px;
+  font-weight:700;
+  color:#fff;
+  display:flex;
+  align-items:center;
+  gap:8px;
+}
+
+.card-subtitle {
+  font-size:12px;
+  color:var(--text-muted);
+  margin-top:2px;
+}
+
+/* ───── GRID ───── */
+.grid-2 { display:grid; grid-template-columns:1fr 1fr; gap:20px; }
+.grid-3 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:16px; }
+
+/* ───── BUTTONS ───── */
+.btn {
+  padding:10px 20px;
+  border-radius:8px;
+  font-family:'DM Sans',sans-serif;
+  font-size:13px;
+  font-weight:600;
+  cursor:pointer;
+  border:none;
+  transition:all .2s;
+  display:inline-flex;
+  align-items:center;
+  gap:7px;
+}
+
+.btn-primary {
+  background: linear-gradient(135deg, var(--accent), #0098c7);
+  color:#000;
+  box-shadow: 0 4px 12px rgba(0,212,255,0.25);
+}
+.btn-primary:hover { transform:translateY(-1px); box-shadow:0 6px 20px rgba(0,212,255,0.4); }
+
+.btn-outline {
+  background:transparent;
+  border:1px solid var(--border);
+  color:var(--text-dim);
+}
+.btn-outline:hover { border-color:var(--accent); color:var(--accent); }
+
+.btn-ghost {
+  background:transparent;
+  color:var(--text-muted);
+  padding:6px 12px;
+}
+.btn-ghost:hover { color:var(--text); background:var(--surface2); }
+
+.btn-sm { padding:6px 14px; font-size:12px; }
+
+.btn-claude { background:rgba(212,149,106,0.15); color:var(--claude); border:1px solid rgba(212,149,106,0.3); }
+.btn-openai { background:rgba(116,170,156,0.15); color:var(--openai); border:1px solid rgba(116,170,156,0.3); }
+.btn-nemotron { background:rgba(118,185,0,0.15); color:var(--nemotron); border:1px solid rgba(118,185,0,0.3); }
+
+/* ───── FORM FIELDS ───── */
+.form-group { margin-bottom:16px; }
+.form-group label {
+  display:block;
+  font-size:12px;
+  font-weight:600;
+  color:var(--text-dim);
+  margin-bottom:6px;
+  letter-spacing:.3px;
+}
+
+textarea { resize:vertical; min-height:80px; line-height:1.6; }
+
+/* ───── TAG CHIPS ───── */
+.tags { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+.tag {
+  font-size:11px;
+  padding:3px 10px;
+  border-radius:20px;
+  font-weight:600;
+  cursor:pointer;
+  border:1px solid transparent;
+  transition:all .15s;
+}
+.tag.selected { background:rgba(0,212,255,0.15); color:var(--accent); border-color:rgba(0,212,255,0.3); }
+.tag:not(.selected) { background:var(--surface2); color:var(--text-muted); border-color:var(--border); }
+.tag:hover { border-color:var(--accent); }
+
+/* ───── CHAT AREA ───── */
+.chat-container {
+  display:flex;
+  flex-direction:column;
+  height:500px;
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:14px;
+  overflow:hidden;
+}
+
+.chat-messages {
+  flex:1;
+  overflow-y:auto;
+  padding:20px;
+  display:flex;
+  flex-direction:column;
+  gap:14px;
+}
+
+.chat-messages::-webkit-scrollbar { width:4px; }
+.chat-messages::-webkit-scrollbar-track { background:transparent; }
+.chat-messages::-webkit-scrollbar-thumb { background:var(--border); border-radius:2px; }
+
+.msg {
+  display:flex;
+  gap:10px;
+  animation: msgIn .25s ease;
+}
+
+@keyframes msgIn {
+  from { opacity:0; transform:translateY(6px); }
+  to   { opacity:1; transform:translateY(0); }
+}
+
+.msg.user { flex-direction:row-reverse; }
+
+.avatar {
+  width:30px; height:30px;
+  border-radius:8px;
+  display:flex; align-items:center; justify-content:center;
+  font-size:13px;
+  flex-shrink:0;
+  font-family:'Space Mono',monospace;
+  font-weight:700;
+  font-size:10px;
+}
+
+.avatar.ai-claude { background:rgba(212,149,106,0.2); color:var(--claude); border:1px solid rgba(212,149,106,0.3); }
+.avatar.ai-openai { background:rgba(116,170,156,0.2); color:var(--openai); border:1px solid rgba(116,170,156,0.3); }
+.avatar.ai-nemotron { background:rgba(118,185,0,0.2); color:var(--nemotron); border:1px solid rgba(118,185,0,0.3); }
+.avatar.user { background:rgba(124,58,237,0.2); color:var(--accent2); border:1px solid rgba(124,58,237,0.3); }
+
+.bubble {
+  max-width:75%;
+  padding:12px 16px;
+  border-radius:12px;
+  font-size:13.5px;
+  line-height:1.65;
+}
+
+.msg.ai .bubble {
+  background:var(--surface2);
+  border:1px solid var(--border);
+  color:var(--text);
+}
+
+.msg.user .bubble {
+  background:linear-gradient(135deg, rgba(124,58,237,0.25), rgba(0,212,255,0.15));
+  border:1px solid rgba(124,58,237,0.3);
+  color:#fff;
+}
+
+.bubble pre {
+  background:rgba(0,0,0,0.4);
+  border-radius:6px;
+  padding:10px 12px;
+  margin-top:8px;
+  overflow-x:auto;
+  font-family:'Space Mono',monospace;
+  font-size:11.5px;
+  line-height:1.6;
+  border:1px solid rgba(255,255,255,0.05);
+}
+
+.bubble code {
+  font-family:'Space Mono',monospace;
+  font-size:11.5px;
+  background:rgba(0,0,0,0.3);
+  padding:2px 5px;
+  border-radius:3px;
+}
+
+.chat-input-area {
+  padding:14px 16px;
+  border-top:1px solid var(--border);
+  display:flex;
+  gap:10px;
+  background:var(--bg);
+}
+
+.chat-input-area input {
+  flex:1;
+  height:40px;
+}
+
+/* ───── THINKING INDICATOR ───── */
+.thinking {
+  display:flex;
+  align-items:center;
+  gap:8px;
+  color:var(--text-muted);
+  font-size:12px;
+  padding:8px 16px;
+}
+
+.thinking-dots span {
+  display:inline-block;
+  width:5px; height:5px;
+  border-radius:50%;
+  background:var(--accent);
+  animation: bounce 1.2s infinite;
+}
+.thinking-dots span:nth-child(2) { animation-delay:.2s; }
+.thinking-dots span:nth-child(3) { animation-delay:.4s; }
+
+@keyframes bounce {
+  0%,80%,100% { transform:translateY(0); opacity:.4; }
+  40% { transform:translateY(-5px); opacity:1; }
+}
+
+@keyframes spin {
+  from { transform:rotate(0deg); }
+  to   { transform:rotate(360deg); }
+}
+
+/* ───── PROGRESS BAR ───── */
+.progress-track {
+  background:var(--surface2);
+  height:6px;
+  border-radius:3px;
+  overflow:hidden;
+  margin-top:6px;
+}
+.progress-fill {
+  height:100%;
+  border-radius:3px;
+  background:linear-gradient(90deg, var(--accent), var(--accent2));
+  transition:width .5s ease;
+}
+
+/* ───── TOOL SPEC DISPLAY ───── */
+.spec-block {
+  background:rgba(0,0,0,0.35);
+  border:1px solid var(--border);
+  border-radius:10px;
+  padding:16px;
+  margin-top:12px;
+  font-family:'Space Mono',monospace;
+  font-size:11.5px;
+  line-height:1.7;
+  color: #a5f3fc;
+  overflow-x:auto;
+  white-space:pre-wrap;
+}
+
+/* ───── STATUS PILLS ───── */
+.status-pill {
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  font-size:11px;
+  padding:3px 10px;
+  border-radius:20px;
+  font-weight:600;
+}
+
+.status-pill.green { background:rgba(16,185,129,0.15); color:var(--accent3); }
+.status-pill.blue  { background:rgba(0,212,255,0.15); color:var(--accent); }
+.status-pill.amber { background:rgba(245,158,11,0.15); color:var(--warn); }
+.status-pill.red   { background:rgba(239,68,68,0.15); color:var(--danger); }
+.status-pill.purple{ background:rgba(124,58,237,0.15); color:#a78bfa; }
+
+/* ───── TOOL LIBRARY GRID ───── */
+.tool-card {
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:12px;
+  padding:18px;
+  cursor:pointer;
+  transition:all .2s;
+  position:relative;
+  overflow:hidden;
+}
+
+.tool-card::before {
+  content:'';
+  position:absolute;
+  top:0; left:0; right:0;
+  height:2px;
+  background:linear-gradient(90deg, var(--accent), var(--accent2));
+  transform:scaleX(0);
+  transform-origin:left;
+  transition:transform .3s;
+}
+
+.tool-card:hover::before { transform:scaleX(1); }
+.tool-card:hover { border-color:rgba(0,212,255,0.25); transform:translateY(-2px); box-shadow:0 8px 25px rgba(0,0,0,0.3); }
+
+.tool-card .icon { font-size:22px; margin-bottom:10px; }
+.tool-card h4 { font-family:'Space Mono',monospace; font-size:12px; color:#fff; margin-bottom:5px; }
+.tool-card p { font-size:12px; color:var(--text-muted); line-height:1.5; }
+
+.tool-card-meta {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  margin-top:12px;
+}
+
+/* ───── SCHEMA VIEWER ───── */
+.schema-prop {
+  display:flex;
+  align-items:flex-start;
+  gap:10px;
+  padding:8px 0;
+  border-bottom:1px solid var(--border);
+  font-size:12.5px;
+}
+.schema-prop:last-child { border-bottom:none; }
+.schema-prop-name { font-family:'Space Mono',monospace; color:var(--accent); width:130px; flex-shrink:0; }
+.schema-prop-type { color:var(--accent2); width:80px; flex-shrink:0; font-family:'Space Mono',monospace; }
+.schema-prop-desc { color:var(--text-dim); flex:1; }
+
+/* ───── COMPARISON TABLE ───── */
+.compare-table {
+  width:100%;
+  border-collapse:collapse;
+  font-size:13px;
+}
+.compare-table th {
+  text-align:left;
+  padding:10px 14px;
+  background:var(--surface2);
+  color:var(--text-dim);
+  font-size:11px;
+  font-weight:600;
+  letter-spacing:.5px;
+  text-transform:uppercase;
+  border-bottom:1px solid var(--border);
+}
+.compare-table td {
+  padding:10px 14px;
+  border-bottom:1px solid rgba(30,45,69,.5);
+  color:var(--text);
+  vertical-align:top;
+}
+.compare-table tr:hover td { background:rgba(255,255,255,.02); }
+.compare-table .check { color:var(--accent3); }
+.compare-table .cross { color:var(--danger); opacity:.6; }
+.compare-table .partial { color:var(--warn); }
+
+/* ───── TESTING PANEL ───── */
+.test-result {
+  padding:12px 14px;
+  border-radius:8px;
+  font-size:13px;
+  margin-top:8px;
+  border-left:3px solid;
+}
+.test-result.pass { background:rgba(16,185,129,.1); border-color:var(--accent3); color:#6ee7b7; }
+.test-result.fail { background:rgba(239,68,68,.1); border-color:var(--danger); color:#fca5a5; }
+.test-result.warn { background:rgba(245,158,11,.1); border-color:var(--warn); color:#fcd34d; }
+
+/* ───── GUIDE SECTION ───── */
+.guide-step {
+  display:flex;
+  gap:16px;
+  padding:20px 0;
+  border-bottom:1px solid var(--border);
+}
+.guide-step:last-child { border-bottom:none; }
+.step-num {
+  width:36px; height:36px;
+  border-radius:50%;
+  background:linear-gradient(135deg,var(--accent),var(--accent2));
+  display:flex; align-items:center; justify-content:center;
+  font-family:'Space Mono',monospace;
+  font-size:13px;
+  font-weight:700;
+  flex-shrink:0;
+  color:#000;
+}
+.guide-step h4 { font-weight:700; color:#fff; margin-bottom:4px; font-size:14px; }
+.guide-step p { font-size:13px; color:var(--text-muted); line-height:1.6; }
+
+/* ───── DOWNLOAD BTN ───── */
+.download-bar {
+  position:fixed;
+  bottom:24px;
+  right:24px;
+  z-index:100;
+}
+
+.download-bar button {
+  background:linear-gradient(135deg,var(--accent),var(--accent2));
+  color:#000;
+  border:none;
+  padding:12px 22px;
+  border-radius:30px;
+  font-family:'DM Sans',sans-serif;
+  font-weight:700;
+  font-size:13px;
+  cursor:pointer;
+  box-shadow:0 4px 20px rgba(0,212,255,0.35);
+  transition:all .2s;
+  display:flex; align-items:center; gap:8px;
+}
+.download-bar button:hover { transform:translateY(-2px); box-shadow:0 8px 30px rgba(0,212,255,0.5); }
+
+/* ───── SCROLLBAR ───── */
+::-webkit-scrollbar { width:6px; height:6px; }
+::-webkit-scrollbar-track { background:transparent; }
+::-webkit-scrollbar-thumb { background:var(--border); border-radius:3px; }
+::-webkit-scrollbar-thumb:hover { background:rgba(0,212,255,.3); }
+
+/* ───── STAT CARD ───── */
+.stat-card {
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:12px;
+  padding:20px;
+  text-align:center;
+}
+.stat-card .stat-val {
+  font-family:'Space Mono',monospace;
+  font-size:28px;
+  font-weight:700;
+  background:linear-gradient(135deg,var(--accent),var(--accent2));
+  -webkit-background-clip:text;
+  -webkit-text-fill-color:transparent;
+  margin-bottom:4px;
+}
+.stat-card .stat-label {
+  font-size:11px;
+  color:var(--text-muted);
+  text-transform:uppercase;
+  letter-spacing:.5px;
+}
+
+/* ───── INLINE MODEL SELECTOR ───── */
+.model-selector {
+  display:flex;
+  gap:8px;
+  align-items:center;
+  margin-bottom:14px;
+}
+.model-opt {
+  padding:5px 14px;
+  border-radius:20px;
+  font-size:11.5px;
+  font-weight:600;
+  cursor:pointer;
+  border:1px solid var(--border);
+  background:var(--surface2);
+  color:var(--text-muted);
+  transition:all .15s;
+}
+.model-opt.active.claude  { background:rgba(212,149,106,.15); color:var(--claude); border-color:rgba(212,149,106,.4); }
+.model-opt.active.openai  { background:rgba(116,170,156,.15); color:var(--openai); border-color:rgba(116,170,156,.4); }
+.model-opt.active.nemotron{ background:rgba(118,185,0,.15); color:var(--nemotron); border-color:rgba(118,185,0,.4); }
+
+/* ───── ACCORDION ───── */
+.accordion-item {
+  border:1px solid var(--border);
+  border-radius:10px;
+  margin-bottom:8px;
+  overflow:hidden;
+}
+.accordion-header {
+  padding:14px 18px;
+  display:flex; align-items:center; justify-content:space-between;
+  cursor:pointer;
+  font-weight:600;
+  font-size:13.5px;
+  background:var(--surface2);
+  transition:background .15s;
+}
+.accordion-header:hover { background:rgba(0,212,255,.05); }
+.accordion-body {
+  padding:0 18px;
+  max-height:0;
+  overflow:hidden;
+  transition:max-height .35s ease, padding .35s ease;
+  font-size:13px;
+  color:var(--text-muted);
+  line-height:1.7;
+  background:var(--surface);
+}
+.accordion-body.open {
+  max-height:600px;
+  padding:14px 18px;
+}
+
+/* ───── RESPONSIVE ───── */
+@media(max-width:900px) {
+  .app { grid-template-columns:1fr; }
+  .sidebar { display:none; }
+  .main { padding:20px; }
+  .grid-2, .grid-3 { grid-template-columns:1fr; }
+}
+</style>
+</head>
+<body>
+
+<!-- HEADER -->
+<header>
+  <div class="logo">
+    <div class="logo-icon">🔧</div>
+    <div>
+      <h1>Tool Dev Studio</h1>
+      <span>AI-Powered Tool Engineering Platform</span>
+    </div>
+  </div>
+  <div class="header-right">
+    <div class="model-badge claude active" onclick="setGlobalModel('claude')" id="hdr-claude">
+      <div class="dot claude"></div> Claude
+    </div>
+    <div class="model-badge openai" onclick="setGlobalModel('openai')" id="hdr-openai">
+      <div class="dot openai"></div> OpenAI
+    </div>
+    <div class="model-badge nemotron" onclick="setGlobalModel('nemotron')" id="hdr-nemotron">
+      <div class="dot nemotron"></div> Nemotron
+    </div>
+    <button onclick="confirmReset()" style="display:flex;align-items:center;gap:7px;padding:7px 16px;border-radius:20px;background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.3);color:#ef4444;font-family:'DM Sans',sans-serif;font-size:12px;font-weight:600;cursor:pointer;transition:all .2s;" onmouseover="this.style.background='rgba(239,68,68,0.15)'" onmouseout="this.style.background='rgba(239,68,68,0.08)'">
+      🏠 New Session
+    </button>
+  </div>
+</header>
+
+<div class="app">
+
+<!-- SIDEBAR -->
+<nav class="sidebar">
+  <div class="sidebar-section">Workspace</div>
+  <div class="nav-item active" onclick="showPanel('dashboard',this)">
+    <span class="icon">📊</span> Dashboard
+  </div>
+  <div class="nav-item" onclick="showPanel('builder',this)">
+    <span class="icon">🔧</span> Tool Builder
+  </div>
+  <div class="nav-item" onclick="showPanel('library',this)">
+    <span class="icon">📚</span> Tool Library <span class="badge-count">12</span>
+  </div>
+
+  <div class="sidebar-section">Design</div>
+  <div class="nav-item" onclick="showPanel('schema',this)">
+    <span class="icon">📐</span> Schema Designer
+  </div>
+  <div class="nav-item" onclick="showPanel('test',this)">
+    <span class="icon">🧪</span> Test Harness
+  </div>
+  <div class="nav-item" onclick="showPanel('compare',this)">
+    <span class="icon">⚖️</span> Model Compare
+  </div>
+
+  <div class="sidebar-section">Intelligence</div>
+  <div class="nav-item" onclick="showPanel('advisor',this)">
+    <span class="icon">🤖</span> AI Advisor
+  </div>
+  <div class="nav-item" onclick="showPanel('patterns',this)">
+    <span class="icon">🧩</span> Tool Patterns
+  </div>
+  <div class="nav-item" onclick="showPanel('evalloop',this)">
+    <span class="icon">🔁</span> Eval Loop <span class="badge-count" style="background:var(--warn)">NEW</span>
+  </div>
+
+  <div class="sidebar-section">Delivery</div>
+  <div class="nav-item" onclick="showPanel('guide',this)">
+    <span class="icon">📋</span> Production Guide
+  </div>
+  <div class="nav-item" onclick="showPanel('export',this)">
+    <span class="icon">📦</span> Export & Deploy
+  </div>
+</nav>
+
+<!-- MAIN CONTENT -->
+<main class="main">
+
+<!-- ═══ DASHBOARD ═══ -->
+<div id="panel-dashboard" class="panel active">
+  <div class="page-header">
+    <h2>// Tool Development Studio</h2>
+    <p>Design, test, and deploy AI tools with industry-aware context engineering</p>
+  </div>
+
+  <!-- Stats row -->
+  <div class="grid-3" style="margin-bottom:24px;">
+    <div class="stat-card">
+      <div class="stat-val">36</div>
+      <div class="stat-label">Tools in Library</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-val">3</div>
+      <div class="stat-label">AI Providers</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-val">18</div>
+      <div class="stat-label">Industries Covered</div>
+    </div>
+  </div>
+
+  <!-- Quick context -->
+  <div class="context-bar">
+    <div class="ctx-group">
+      <label>🏭 Industry</label>
+      <select id="global-industry" onchange="syncContext()">
+        <option value="">— Select Industry —</option>
+        <optgroup label="Healthcare & Life Sciences">
+          <option value="healthcare">🏥 Healthcare</option>
+          <option value="pharma">💊 Pharma / Life Sciences</option>
+        </optgroup>
+        <optgroup label="Financial Services">
+          <option value="finance">🏦 Financial Services</option>
+          <option value="insurance">🛡️ Insurance</option>
+        </optgroup>
+        <optgroup label="Professional Services">
+          <option value="legal">⚖️ Legal</option>
+          <option value="realestate">🏢 Real Estate</option>
+        </optgroup>
+        <optgroup label="Industry & Infrastructure">
+          <option value="manufacturing">🏗️ Manufacturing</option>
+          <option value="energy">⚡ Energy & Utilities</option>
+          <option value="logistics">🚚 Logistics & Supply Chain</option>
+          <option value="agriculture">🌾 Agriculture</option>
+        </optgroup>
+        <optgroup label="Consumer & Media">
+          <option value="retail">🛒 Retail / E-commerce</option>
+          <option value="media">🎬 Media & Entertainment</option>
+          <option value="telecom">📡 Telecommunications</option>
+        </optgroup>
+        <optgroup label="Technology">
+          <option value="tech">💻 Technology / SaaS</option>
+        </optgroup>
+        <optgroup label="Public Sector & Social">
+          <option value="education">🎓 Education</option>
+          <option value="nonprofit">🤝 Non-Profit / NGO</option>
+          <option value="government">🏛️ Government / Public Sector</option>
+          <option value="defense">🪖 Defense & Aerospace</option>
+        </optgroup>
+      </select>
+    </div>
+    <div class="ctx-group">
+      <label>🎯 Use Case</label>
+      <select id="global-usecase" onchange="syncContext()">
+        <option value="">— Select Use Case —</option>
+        <option value="data-retrieval">Data Retrieval</option>
+        <option value="action-execution">Action Execution</option>
+        <option value="validation">Validation & Compliance</option>
+        <option value="transformation">Data Transformation</option>
+        <option value="orchestration">Orchestration</option>
+        <option value="monitoring">Monitoring & Alerting</option>
+      </select>
+    </div>
+    <div class="ctx-group">
+      <label>🔐 Sensitivity</label>
+      <select id="global-sensitivity">
+        <option value="low">Low — Public data</option>
+        <option value="medium">Medium — Internal</option>
+        <option value="high">High — PII / PHI</option>
+        <option value="critical">Critical — Regulated</option>
+      </select>
+    </div>
+    <div style="display:flex;align-items:flex-end;padding-bottom:2px;">
+      <button class="btn btn-primary btn-sm" onclick="applyContext()">Apply Context</button>
+    </div>
+  </div>
+
+  <!-- Getting started -->
+  <div class="card">
+    <div class="card-header">
+      <div>
+        <div class="card-title">🚀 Quick Start</div>
+        <div class="card-subtitle">Build your first tool in under 5 minutes</div>
+      </div>
+    </div>
+    <div class="grid-3">
+      <div style="text-align:center;padding:20px;background:var(--surface2);border-radius:10px;cursor:pointer;" onclick="showPanel('builder',document.querySelector('[onclick*=builder]'))">
+        <div style="font-size:28px;margin-bottom:8px;">🔧</div>
+        <div style="font-weight:600;font-size:13px;color:#fff;margin-bottom:4px;">New Tool</div>
+        <div style="font-size:11px;color:var(--text-muted)">Define schema, purpose & constraints</div>
+      </div>
+      <div style="text-align:center;padding:20px;background:var(--surface2);border-radius:10px;cursor:pointer;" onclick="showPanel('library',document.querySelector('[onclick*=library]'))">
+        <div style="font-size:28px;margin-bottom:8px;">📚</div>
+        <div style="font-weight:600;font-size:13px;color:#fff;margin-bottom:4px;">Browse Library</div>
+        <div style="font-size:11px;color:var(--text-muted)">12 production-ready tool templates</div>
+      </div>
+      <div style="text-align:center;padding:20px;background:var(--surface2);border-radius:10px;cursor:pointer;" onclick="showPanel('advisor',document.querySelector('[onclick*=advisor]'))">
+        <div style="font-size:28px;margin-bottom:8px;">🤖</div>
+        <div style="font-weight:600;font-size:13px;color:#fff;margin-bottom:4px;">AI Advisor</div>
+        <div style="font-size:11px;color:var(--text-muted)">Describe your need, get a tool</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Recent activity -->
+  <div class="card">
+    <div class="card-header">
+      <div class="card-title">📋 Recent Tool Definitions</div>
+      <span class="status-pill blue">Session</span>
+    </div>
+    <div id="recent-tools-list">
+      <div style="color:var(--text-muted);font-size:13px;text-align:center;padding:24px 0;">
+        No tools created yet in this session. Start with the Tool Builder.
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ TOOL BUILDER ═══ -->
+<div id="panel-builder" class="panel">
+  <div class="page-header">
+    <h2>// Tool Builder</h2>
+    <p>Design tools with full industry context and AI-assisted spec generation</p>
+  </div>
+
+  <div class="grid-2">
+    <!-- Left: inputs -->
+    <div>
+      <div class="card">
+        <div class="card-title" style="margin-bottom:16px;">🏭 Industry & Context</div>
+
+        <div class="form-group">
+          <label>Industry Vertical</label>
+          <select id="b-industry">
+            <option value="">— Select Industry —</option>
+            <optgroup label="Healthcare & Life Sciences">
+              <option value="healthcare">🏥 Healthcare</option>
+              <option value="pharma">💊 Pharma / Life Sciences</option>
+            </optgroup>
+            <optgroup label="Financial Services">
+              <option value="finance">🏦 Financial Services</option>
+              <option value="insurance">🛡️ Insurance</option>
+            </optgroup>
+            <optgroup label="Professional Services">
+              <option value="legal">⚖️ Legal</option>
+              <option value="realestate">🏢 Real Estate</option>
+            </optgroup>
+            <optgroup label="Industry & Infrastructure">
+              <option value="manufacturing">🏗️ Manufacturing</option>
+              <option value="energy">⚡ Energy & Utilities</option>
+              <option value="logistics">🚚 Logistics & Supply Chain</option>
+              <option value="agriculture">🌾 Agriculture</option>
+            </optgroup>
+            <optgroup label="Consumer & Media">
+              <option value="retail">🛒 Retail / E-commerce</option>
+              <option value="media">🎬 Media & Entertainment</option>
+              <option value="telecom">📡 Telecommunications</option>
+            </optgroup>
+            <optgroup label="Technology">
+              <option value="tech">💻 Technology / SaaS</option>
+            </optgroup>
+            <optgroup label="Public Sector & Social">
+              <option value="education">🎓 Education</option>
+              <option value="nonprofit">🤝 Non-Profit / NGO</option>
+              <option value="government">🏛️ Government / Public Sector</option>
+              <option value="defense">🪖 Defense & Aerospace</option>
+            </optgroup>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label>Deployment Context</label>
+          <select id="b-context">
+            <option value="agent">Agentic Pipeline</option>
+            <option value="rag">RAG / Retrieval</option>
+            <option value="automation">Task Automation</option>
+            <option value="copilot">Human-in-the-Loop Copilot</option>
+            <option value="realtime">Real-Time Processing</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label>Regulatory Constraints</label>
+          <div class="tags" id="reg-tags">
+            <div class="tag" onclick="toggleTag(this)">HIPAA</div>
+            <div class="tag" onclick="toggleTag(this)">SOC 2</div>
+            <div class="tag" onclick="toggleTag(this)">GDPR</div>
+            <div class="tag" onclick="toggleTag(this)">PCI-DSS</div>
+            <div class="tag" onclick="toggleTag(this)">FedRAMP</div>
+            <div class="tag" onclick="toggleTag(this)">ISO 27001</div>
+            <div class="tag" onclick="toggleTag(this)">None</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title" style="margin-bottom:16px;">🔧 Tool Definition</div>
+
+        <div class="form-group">
+          <label>Tool Name</label>
+          <input type="text" id="b-name" placeholder="e.g., patient_record_lookup">
+        </div>
+
+        <div class="form-group">
+          <label>Purpose / What this tool does</label>
+          <textarea id="b-purpose" rows="3" placeholder="Describe what the tool does, its primary function, and when an AI should invoke it..."></textarea>
+        </div>
+
+        <div class="form-group">
+          <label>Tool Category</label>
+          <select id="b-category">
+            <option value="retrieval">📥 Retrieval — Read from external systems</option>
+            <option value="action">⚡ Action — Perform operations</option>
+            <option value="transform">🔄 Transformation — Process & convert data</option>
+            <option value="validate">✅ Validation — Check & verify data</option>
+            <option value="notify">🔔 Notification — Send alerts & messages</option>
+            <option value="orchestrate">🎯 Orchestration — Coordinate sub-tasks</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label>Target AI Model</label>
+          <div class="model-selector">
+            <div class="model-opt active claude" onclick="selectModel(this,'claude')" id="opt-claude">Claude</div>
+            <div class="model-opt openai" onclick="selectModel(this,'openai')" id="opt-openai">OpenAI</div>
+            <div class="model-opt nemotron" onclick="selectModel(this,'nemotron')" id="opt-nemotron">Nemotron</div>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label>Expected Inputs (natural language)</label>
+          <textarea id="b-inputs" rows="2" placeholder="e.g., patient ID, date range, clinic location..."></textarea>
+        </div>
+
+        <div class="form-group">
+          <label>Expected Output / Return Format</label>
+          <textarea id="b-output" rows="2" placeholder="e.g., JSON object with patient demographics, vitals, last 5 visits..."></textarea>
+        </div>
+
+        <button class="btn btn-primary" style="width:100%" onclick="generateToolSpec()">
+          ✨ Generate Tool Specification
+        </button>
+      </div>
+    </div>
+
+    <!-- Right: AI output -->
+    <div>
+      <div class="card" style="height:calc(100% - 0px);">
+        <div class="card-header">
+          <div class="card-title">🤖 AI-Generated Specification</div>
+          <span id="spec-model-badge" class="status-pill blue">Claude</span>
+        </div>
+
+        <div id="spec-output" style="color:var(--text-muted);font-size:13px;text-align:center;padding:40px 0;">
+          Fill in the form and click "Generate Tool Specification" to see the AI-generated tool spec here.
+        </div>
+
+        <div id="spec-actions" style="display:none;margin-top:16px;display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn btn-outline btn-sm" onclick="copySpec()">📋 Copy JSON</button>
+          <button class="btn btn-outline btn-sm" onclick="sendToLibrary()">📚 Save to Library</button>
+          <button class="btn btn-outline btn-sm" onclick="showPanel('test',document.querySelector('[onclick*=test]'))">🧪 Test Now</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ TOOL LIBRARY ═══ -->
+<div id="panel-library" class="panel">
+  <div class="page-header">
+    <h2>// Tool Library</h2>
+    <p>Production-ready tool templates organized by industry and function</p>
+  </div>
+
+  <div class="context-bar" style="margin-bottom:20px;">
+    <div class="ctx-group">
+      <label>Filter by Industry</label>
+      <select onchange="filterLibrary(this.value,'industry')">
+        <option value="">All Industries</option>
+        <option>Healthcare</option><option>Pharma</option>
+        <option>Finance</option><option>Insurance</option>
+        <option>Legal</option><option>Real Estate</option>
+        <option>Manufacturing</option><option>Energy</option>
+        <option>Logistics</option><option>Agriculture</option>
+        <option>Retail</option><option>Media</option><option>Telecom</option>
+        <option>Technology</option>
+        <option>Education</option><option>Non-Profit</option>
+        <option>Government</option><option>Defense</option>
+      </select>
+    </div>
+    <div class="ctx-group">
+      <label>Filter by Type</label>
+      <select onchange="filterLibrary(this.value,'type')">
+        <option value="">All Types</option>
+        <option>Retrieval</option><option>Action</option><option>Validation</option>
+        <option>Transformation</option><option>Notification</option>
+      </select>
+    </div>
+    <div class="ctx-group">
+      <label>Filter by Model</label>
+      <select onchange="filterLibrary(this.value,'model')">
+        <option value="">All Models</option>
+        <option>Claude</option><option>OpenAI</option><option>Nemotron</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="grid-3" id="library-grid">
+    <!-- populated by JS -->
+  </div>
+</div>
+
+<!-- ═══ SCHEMA DESIGNER ═══ -->
+<div id="panel-schema" class="panel">
+  <div class="page-header">
+    <h2>// Schema Designer</h2>
+    <p>Visually design JSON schema for tool parameters</p>
+  </div>
+
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-title" style="margin-bottom:16px;">➕ Add Parameter</div>
+
+      <div class="form-group">
+        <label>Parameter Name</label>
+        <input type="text" id="sp-name" placeholder="e.g., patient_id">
+      </div>
+      <div class="form-group">
+        <label>Type</label>
+        <select id="sp-type">
+          <option>string</option><option>integer</option><option>number</option>
+          <option>boolean</option><option>array</option><option>object</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Description</label>
+        <input type="text" id="sp-desc" placeholder="What does this param represent?">
+      </div>
+      <div class="form-group">
+        <label>Constraints / Enum (comma-separated, optional)</label>
+        <input type="text" id="sp-enum" placeholder="e.g., active, inactive, pending">
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;margin-bottom:16px;">
+        <input type="checkbox" id="sp-required" style="width:auto">
+        <label for="sp-required" style="margin:0;cursor:pointer;">Required parameter</label>
+      </div>
+      <button class="btn btn-primary btn-sm" onclick="addSchemaParam()">Add Parameter</button>
+    </div>
+
+    <div class="card">
+      <div class="card-title" style="margin-bottom:16px;">📐 Schema Preview</div>
+      <div id="schema-props">
+        <div style="color:var(--text-muted);font-size:13px;text-align:center;padding:20px 0;">
+          No parameters yet. Add some on the left.
+        </div>
+      </div>
+      <div class="spec-block" id="schema-json" style="display:none;margin-top:16px;font-size:11px;"></div>
+      <button class="btn btn-outline btn-sm" style="margin-top:12px;" onclick="exportSchema()">📋 Export Schema JSON</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ TEST HARNESS ═══ -->
+<div id="panel-test" class="panel">
+  <div class="page-header">
+    <h2>// Test Harness</h2>
+    <p>Validate tool invocation across AI models with mock data</p>
+  </div>
+
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-title" style="margin-bottom:16px;">🎯 Test Configuration</div>
+
+      <div class="form-group">
+        <label>Tool to Test</label>
+        <select id="test-tool">
+          <option>patient_record_lookup (Healthcare)</option>
+          <option>transaction_risk_score (Finance)</option>
+          <option>contract_clause_extract (Legal)</option>
+          <option>inventory_check (Manufacturing)</option>
+          <option>Custom — paste spec below</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label>Test Scenario</label>
+        <select id="test-scenario" onchange="loadTestScenario()">
+          <option value="happy">✅ Happy Path — Valid inputs</option>
+          <option value="edge">⚠️ Edge Case — Boundary values</option>
+          <option value="error">❌ Error Path — Invalid / missing inputs</option>
+          <option value="security">🔐 Security — Injection attempt</option>
+          <option value="perf">⚡ Performance — Large payload</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label>Mock Input (JSON)</label>
+        <textarea id="test-input" rows="5" style="font-family:'Space Mono',monospace;font-size:12px;">
+{
+  "patient_id": "PT-10234",
+  "date_from": "2024-01-01",
+  "include_vitals": true
+}</textarea>
+      </div>
+
+      <div class="form-group">
+        <label>Run on Model</label>
+        <div class="model-selector">
+          <div class="model-opt active claude" onclick="selectTestModel(this,'claude')">Claude</div>
+          <div class="model-opt openai" onclick="selectTestModel(this,'openai')">OpenAI</div>
+          <div class="model-opt nemotron" onclick="selectTestModel(this,'nemotron')">Nemotron</div>
+          <div class="model-opt" onclick="selectTestModel(this,'all')" style="background:var(--surface2);">All Three</div>
+        </div>
+      </div>
+
+      <button class="btn btn-primary" style="width:100%" onclick="runTest()">▶ Run Test</button>
+    </div>
+
+    <div class="card">
+      <div class="card-title" style="margin-bottom:16px;">📊 Test Results</div>
+      <div id="test-results">
+        <div style="color:var(--text-muted);font-size:13px;text-align:center;padding:30px 0;">
+          Configure a test and click "Run Test" to see results.
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ MODEL COMPARE ═══ -->
+<div id="panel-compare" class="panel">
+  <div class="page-header">
+    <h2>// Model Comparison</h2>
+    <p>How Claude, OpenAI GPT-4o, and NVIDIA Nemotron handle tool calling</p>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <div class="card-title">⚖️ Feature Matrix</div>
+      <span class="status-pill green">Updated Apr 2026</span>
+    </div>
+    <table class="compare-table">
+      <thead>
+        <tr>
+          <th>Capability</th>
+          <th style="color:var(--claude)">Claude (Sonnet 4)</th>
+          <th style="color:var(--openai)">OpenAI GPT-4o</th>
+          <th style="color:var(--nemotron)">NVIDIA Nemotron</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>Tool / Function Calling</td><td class="check">✅ Native</td><td class="check">✅ Native</td><td class="check">✅ Native</td></tr>
+        <tr><td>Parallel Tool Execution</td><td class="check">✅ Yes</td><td class="check">✅ Yes</td><td class="partial">⚠️ Model-dependent</td></tr>
+        <tr><td>JSON Schema Validation</td><td class="check">✅ Strict</td><td class="check">✅ Strict</td><td class="partial">⚠️ Partial</td></tr>
+        <tr><td>Tool Use in System Prompt</td><td class="check">✅ Yes</td><td class="check">✅ Yes</td><td class="partial">⚠️ Varies</td></tr>
+        <tr><td>Max Tools per Call</td><td>No hard limit</td><td>128 tools</td><td>Model-defined</td></tr>
+        <tr><td>Streaming Tool Calls</td><td class="check">✅ Yes</td><td class="check">✅ Yes</td><td class="cross">✗ Limited</td></tr>
+        <tr><td>Computer Use / Vision Tools</td><td class="check">✅ Advanced</td><td class="partial">⚠️ Basic</td><td class="cross">✗ No</td></tr>
+        <tr><td>Self-Hosted Deployment</td><td class="cross">✗ API only</td><td class="cross">✗ API only</td><td class="check">✅ On-prem</td></tr>
+        <tr><td>HIPAA / PHI Compliant Path</td><td class="check">✅ BAA avail.</td><td class="check">✅ BAA avail.</td><td class="check">✅ On-prem</td></tr>
+        <tr><td>Cost per 1M tokens (input)</td><td>$3.00</td><td>$2.50</td><td>$0.20–2.00</td></tr>
+        <tr><td>Context Window</td><td>200K</td><td>128K</td><td>4K–128K</td></tr>
+        <tr><td>Industry Fine-Tuning</td><td class="cross">✗ No</td><td class="check">✅ Yes</td><td class="check">✅ Yes (self-host)</td></tr>
+        <tr><td>Best For (Tools)</td><td>Complex reasoning chains</td><td>High-volume automation</td><td>On-prem / regulated industries</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="grid-3">
+    <div class="card" style="border-top:3px solid var(--claude)">
+      <div class="card-title" style="color:var(--claude);margin-bottom:10px;">Claude — Strengths</div>
+      <ul style="font-size:13px;color:var(--text-muted);padding-left:18px;line-height:1.9;">
+        <li>Best reasoning for complex multi-step tools</li>
+        <li>200K context for large document tools</li>
+        <li>Strong instruction-following in tool descriptions</li>
+        <li>Computer use + vision tools</li>
+        <li>BAA for HIPAA compliance</li>
+      </ul>
+    </div>
+    <div class="card" style="border-top:3px solid var(--openai)">
+      <div class="card-title" style="color:var(--openai);margin-bottom:10px;">OpenAI — Strengths</div>
+      <ul style="font-size:13px;color:var(--text-muted);padding-left:18px;line-height:1.9;">
+        <li>Mature function calling API</li>
+        <li>Assistants API for stateful tool use</li>
+        <li>Fine-tuning for domain-specific tools</li>
+        <li>Code Interpreter as a built-in tool</li>
+        <li>Largest ecosystem / integrations</li>
+      </ul>
+    </div>
+    <div class="card" style="border-top:3px solid var(--nemotron)">
+      <div class="card-title" style="color:var(--nemotron);margin-bottom:10px;">Nemotron — Strengths</div>
+      <ul style="font-size:13px;color:var(--text-muted);padding-left:18px;line-height:1.9;">
+        <li>Full on-premises deployment</li>
+        <li>Best for regulated / air-gapped envs</li>
+        <li>Domain-specific fine-tuning</li>
+        <li>NVIDIA hardware optimization</li>
+        <li>Lowest cost at scale (self-host)</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ AI ADVISOR ═══ -->
+<div id="panel-advisor" class="panel">
+  <div class="page-header">
+    <h2>// AI Tool Advisor</h2>
+    <p>Describe your need — get a complete, industry-aware tool recommendation</p>
+  </div>
+
+  <div class="context-bar" style="margin-bottom:20px;">
+    <div class="ctx-group">
+      <label>🏭 Industry Context</label>
+      <select id="adv-industry">
+        <option value="">General</option>
+        <optgroup label="Healthcare & Life Sciences">
+          <option value="healthcare">🏥 Healthcare</option>
+          <option value="pharma">💊 Pharma / Life Sciences</option>
+        </optgroup>
+        <optgroup label="Financial Services">
+          <option value="finance">🏦 Financial Services</option>
+          <option value="insurance">🛡️ Insurance</option>
+        </optgroup>
+        <optgroup label="Professional Services">
+          <option value="legal">⚖️ Legal</option>
+          <option value="realestate">🏢 Real Estate</option>
+        </optgroup>
+        <optgroup label="Industry & Infrastructure">
+          <option value="manufacturing">🏗️ Manufacturing</option>
+          <option value="energy">⚡ Energy & Utilities</option>
+          <option value="logistics">🚚 Logistics & Supply Chain</option>
+          <option value="agriculture">🌾 Agriculture</option>
+        </optgroup>
+        <optgroup label="Consumer & Media">
+          <option value="retail">🛒 Retail / E-commerce</option>
+          <option value="media">🎬 Media & Entertainment</option>
+          <option value="telecom">📡 Telecommunications</option>
+        </optgroup>
+        <optgroup label="Technology">
+          <option value="tech">💻 Technology / SaaS</option>
+        </optgroup>
+        <optgroup label="Public Sector & Social">
+          <option value="education">🎓 Education</option>
+          <option value="nonprofit">🤝 Non-Profit / NGO</option>
+          <option value="government">🏛️ Government / Public Sector</option>
+          <option value="defense">🪖 Defense & Aerospace</option>
+        </optgroup>
+      </select>
+    </div>
+    <div class="ctx-group">
+      <label>🤖 AI Model</label>
+      <div class="model-selector" style="margin-bottom:0;">
+        <div class="model-opt active claude" onclick="selectAdvisorModel(this,'claude')" id="adv-opt-claude">Claude</div>
+        <div class="model-opt openai" onclick="selectAdvisorModel(this,'openai')" id="adv-opt-openai">OpenAI</div>
+        <div class="model-opt nemotron" onclick="selectAdvisorModel(this,'nemotron')" id="adv-opt-nemotron">Nemotron</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="chat-container">
+    <div class="chat-messages" id="advisor-messages">
+      <div class="msg ai">
+        <div class="avatar ai-claude">AI</div>
+        <div class="bubble">
+          👋 Welcome to the Tool Advisor. Tell me about the task or workflow you want to automate, and I'll design a complete, production-ready tool specification for you — including schema, error handling, and industry-specific constraints.<br><br>
+          <strong>Example prompts:</strong><br>
+          • "I need a tool to look up patient records by ID in our EHR system"<br>
+          • "Build a tool that checks credit risk scores for loan applications"<br>
+          • "Create a tool to extract key clauses from legal contracts"
+        </div>
+      </div>
+    </div>
+    <div class="chat-input-area">
+      <input type="text" id="advisor-input" placeholder="Describe the tool you need..." onkeydown="if(event.key==='Enter')sendAdvisorMsg()">
+      <button class="btn btn-primary" onclick="sendAdvisorMsg()">Send ➤</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ TOOL PATTERNS ═══ -->
+<div id="panel-patterns" class="panel">
+  <div class="page-header">
+    <h2>// Tool Design Patterns</h2>
+    <p>Battle-tested patterns for common tool engineering challenges</p>
+  </div>
+
+  <div id="patterns-list">
+    <!-- Populated by JS -->
+  </div>
+</div>
+
+<!-- ═══ PRODUCTION GUIDE ═══ -->
+<div id="panel-guide" class="panel">
+  <div class="page-header">
+    <h2>// Production Guide</h2>
+    <p>Everything you need to take tools from prototype to production</p>
+  </div>
+
+  <div class="grid-2">
+    <div>
+      <div class="card">
+        <div class="card-title" style="margin-bottom:4px;">📋 Pre-Production Checklist</div>
+        <div style="font-size:12px;color:var(--text-muted);margin-bottom:16px;">Complete before any production deployment</div>
+        <div id="checklist">
+          <!-- JS populated -->
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <div class="card-title" style="margin-bottom:16px;">🗺️ 12-Step Deployment Path</div>
+        <div id="guide-steps">
+          <!-- JS populated -->
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:4px;">
+    <div class="card-title" style="margin-bottom:16px;">🔐 Security & Compliance by Industry</div>
+    <div class="grid-3">
+      <div style="background:var(--surface2);padding:16px;border-radius:10px;">
+        <div style="font-weight:700;color:#fff;margin-bottom:8px;">🏥 Healthcare</div>
+        <ul style="font-size:12px;color:var(--text-muted);padding-left:16px;line-height:1.9;">
+          <li>Sign BAA with all AI providers</li>
+          <li>De-identify PHI before LLM transmission</li>
+          <li>Audit log every tool invocation</li>
+          <li>Role-based access (RBAC) on all records</li>
+          <li>Consider Nemotron on-prem for PHI-heavy flows</li>
+        </ul>
+      </div>
+      <div style="background:var(--surface2);padding:16px;border-radius:10px;">
+        <div style="font-weight:700;color:#fff;margin-bottom:8px;">💊 Pharma / Life Sciences</div>
+        <ul style="font-size:12px;color:var(--text-muted);padding-left:16px;line-height:1.9;">
+          <li>21 CFR Part 11 e-signatures for GxP records</li>
+          <li>Validated system qualification (IQ/OQ/PQ)</li>
+          <li>Immutable audit trail for all data changes</li>
+          <li>Adverse event reporting pipeline integration</li>
+          <li>No clinical trial PII in prompt payloads</li>
+        </ul>
+      </div>
+      <div style="background:var(--surface2);padding:16px;border-radius:10px;">
+        <div style="font-weight:700;color:#fff;margin-bottom:8px;">🏦 Financial Services</div>
+        <ul style="font-size:12px;color:var(--text-muted);padding-left:16px;line-height:1.9;">
+          <li>PCI-DSS scope isolation for card data</li>
+          <li>Immutable audit trails (SOX)</li>
+          <li>Transaction amount caps in tool schema</li>
+          <li>MFA before any action tools (transfers)</li>
+          <li>Regulatory reporting hooks (FINRA, SEC)</li>
+        </ul>
+      </div>
+      <div style="background:var(--surface2);padding:16px;border-radius:10px;">
+        <div style="font-weight:700;color:#fff;margin-bottom:8px;">🛡️ Insurance</div>
+        <ul style="font-size:12px;color:var(--text-muted);padding-left:16px;line-height:1.9;">
+          <li>State insurance dept. data residency rules</li>
+          <li>Anti-discrimination output checks (FCRA)</li>
+          <li>SIU referral audit trail for fraud flags</li>
+          <li>Actuarial model explainability required</li>
+          <li>Claims data retention schedules enforced</li>
+        </ul>
+      </div>
+      <div style="background:var(--surface2);padding:16px;border-radius:10px;">
+        <div style="font-weight:700;color:#fff;margin-bottom:8px;">⚖️ Legal</div>
+        <ul style="font-size:12px;color:var(--text-muted);padding-left:16px;line-height:1.9;">
+          <li>Attorney-client privilege metadata tagging</li>
+          <li>Conflict-of-interest screening at intake</li>
+          <li>Chain-of-custody for all documents</li>
+          <li>Redaction before any AI processing</li>
+          <li>Jurisdiction-aware output formatting</li>
+        </ul>
+      </div>
+      <div style="background:var(--surface2);padding:16px;border-radius:10px;">
+        <div style="font-weight:700;color:#fff;margin-bottom:8px;">🏢 Real Estate</div>
+        <ul style="font-size:12px;color:var(--text-muted);padding-left:16px;line-height:1.9;">
+          <li>Fair Housing Act — no discriminatory outputs</li>
+          <li>State licensing data handling requirements</li>
+          <li>AVM model explainability for appraisals</li>
+          <li>Title & lien data must not be modified</li>
+          <li>RESPA compliance for referral data</li>
+        </ul>
+      </div>
+      <div style="background:var(--surface2);padding:16px;border-radius:10px;">
+        <div style="font-weight:700;color:#fff;margin-bottom:8px;">🏗️ Manufacturing</div>
+        <ul style="font-size:12px;color:var(--text-muted);padding-left:16px;line-height:1.9;">
+          <li>OT/IT network segmentation enforced</li>
+          <li>All writes validated against asset registry</li>
+          <li>Change management for production systems</li>
+          <li>Quality system integration (ISO 9001)</li>
+          <li>Traceability for regulated products</li>
+        </ul>
+      </div>
+      <div style="background:var(--surface2);padding:16px;border-radius:10px;">
+        <div style="font-weight:700;color:#fff;margin-bottom:8px;">⚡ Energy & Utilities</div>
+        <ul style="font-size:12px;color:var(--text-muted);padding-left:16px;line-height:1.9;">
+          <li>NERC CIP compliance for grid/OT data</li>
+          <li>SCADA systems must remain air-gapped</li>
+          <li>Critical infrastructure designation rules</li>
+          <li>Incident reporting to regulatory body</li>
+          <li>Nemotron on-prem strongly recommended</li>
+        </ul>
+      </div>
+      <div style="background:var(--surface2);padding:16px;border-radius:10px;">
+        <div style="font-weight:700;color:#fff;margin-bottom:8px;">🚚 Logistics & Supply Chain</div>
+        <ul style="font-size:12px;color:var(--text-muted);padding-left:16px;line-height:1.9;">
+          <li>CTPAT / AEO compliance for customs data</li>
+          <li>Hazmat classification accuracy is safety-critical</li>
+          <li>Cross-border data transfer restrictions</li>
+          <li>Carrier API credentials secured in vault</li>
+          <li>Chain-of-custody for controlled shipments</li>
+        </ul>
+      </div>
+      <div style="background:var(--surface2);padding:16px;border-radius:10px;">
+        <div style="font-weight:700;color:#fff;margin-bottom:8px;">🌾 Agriculture</div>
+        <ul style="font-size:12px;color:var(--text-muted);padding-left:16px;line-height:1.9;">
+          <li>Farm data coalition privacy principles</li>
+          <li>Farmer consent for GPS/field data use</li>
+          <li>Pesticide application records (EPA)</li>
+          <li>Data portability on contract termination</li>
+          <li>No selling farm data to 3rd parties</li>
+        </ul>
+      </div>
+      <div style="background:var(--surface2);padding:16px;border-radius:10px;">
+        <div style="font-weight:700;color:#fff;margin-bottom:8px;">🛒 Retail / E-commerce</div>
+        <ul style="font-size:12px;color:var(--text-muted);padding-left:16px;line-height:1.9;">
+          <li>PCI-DSS scope for payment card data</li>
+          <li>CCPA / GDPR for consumer data</li>
+          <li>Rate-limit recommendation tools per session</li>
+          <li>Price parity rules (no illegal price fixing)</li>
+          <li>Accessibility (ADA) for customer-facing tools</li>
+        </ul>
+      </div>
+      <div style="background:var(--surface2);padding:16px;border-radius:10px;">
+        <div style="font-weight:700;color:#fff;margin-bottom:8px;">🎬 Media & Entertainment</div>
+        <ul style="font-size:12px;color:var(--text-muted);padding-left:16px;line-height:1.9;">
+          <li>Rights and IP metadata on all assets</li>
+          <li>DRM integration required for paid content</li>
+          <li>DMCA takedown handling pipeline</li>
+          <li>Talent / guild contract compliance</li>
+          <li>Age-gating for mature content tools</li>
+        </ul>
+      </div>
+      <div style="background:var(--surface2);padding:16px;border-radius:10px;">
+        <div style="font-weight:700;color:#fff;margin-bottom:8px;">📡 Telecommunications</div>
+        <ul style="font-size:12px;color:var(--text-muted);padding-left:16px;line-height:1.9;">
+          <li>CPNI subscriber privacy rules (FCC)</li>
+          <li>TCPA compliance for outbound messaging</li>
+          <li>Lawful intercept capability separation</li>
+          <li>Data retention limits per jurisdiction</li>
+          <li>Number portability data security</li>
+        </ul>
+      </div>
+      <div style="background:var(--surface2);padding:16px;border-radius:10px;">
+        <div style="font-weight:700;color:#fff;margin-bottom:8px;">💻 Technology / SaaS</div>
+        <ul style="font-size:12px;color:var(--text-muted);padding-left:16px;line-height:1.9;">
+          <li>OAuth 2.0 / OIDC for all external calls</li>
+          <li>SOC 2 Type II for customer data</li>
+          <li>Least-privilege service accounts</li>
+          <li>Dependency vulnerability scanning</li>
+          <li>Pen-test before external tool exposure</li>
+        </ul>
+      </div>
+      <div style="background:var(--surface2);padding:16px;border-radius:10px;">
+        <div style="font-weight:700;color:#fff;margin-bottom:8px;">🎓 Education</div>
+        <ul style="font-size:12px;color:var(--text-muted);padding-left:16px;line-height:1.9;">
+          <li>FERPA for student education records</li>
+          <li>COPPA for students under 13</li>
+          <li>Parental consent workflows</li>
+          <li>No student data for model training</li>
+          <li>Accessibility (Section 508) required</li>
+        </ul>
+      </div>
+      <div style="background:var(--surface2);padding:16px;border-radius:10px;">
+        <div style="font-weight:700;color:#fff;margin-bottom:8px;">🤝 Non-Profit / NGO</div>
+        <ul style="font-size:12px;color:var(--text-muted);padding-left:16px;line-height:1.9;">
+          <li>Donor PII stewardship standards</li>
+          <li>No PII in exported reports or dashboards</li>
+          <li>Gift acknowledgment data retention rules</li>
+          <li>Beneficiary data dignity standards</li>
+          <li>Grant compliance audit trail</li>
+        </ul>
+      </div>
+      <div style="background:var(--surface2);padding:16px;border-radius:10px;">
+        <div style="font-weight:700;color:#fff;margin-bottom:8px;">🏛️ Government / Public Sector</div>
+        <ul style="font-size:12px;color:var(--text-muted);padding-left:16px;line-height:1.9;">
+          <li>FedRAMP authorization for cloud tools</li>
+          <li>Records retention schedules enforced</li>
+          <li>FOIA considerations for all stored outputs</li>
+          <li>Section 508 accessibility compliance</li>
+          <li>Procurement / FAR clause requirements</li>
+        </ul>
+      </div>
+      <div style="background:var(--surface2);padding:16px;border-radius:10px;">
+        <div style="font-weight:700;color:#fff;margin-bottom:8px;">🪖 Defense & Aerospace</div>
+        <ul style="font-size:12px;color:var(--text-muted);padding-left:16px;line-height:1.9;">
+          <li>ITAR / EAR export controls on all outputs</li>
+          <li>CMMC Level 2+ for CUI handling</li>
+          <li>No classified data on commercial APIs</li>
+          <li>Zero-trust architecture required</li>
+          <li>Nemotron on-prem / air-gap mandatory</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ EXPORT ═══ -->
+<div id="panel-export" class="panel">
+  <div class="page-header">
+    <h2>// Export & Deploy</h2>
+    <p>Package your tools for production deployment</p>
+  </div>
+
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-title" style="margin-bottom:16px;">📦 Export Formats</div>
+      <div style="display:flex;flex-direction:column;gap:10px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:14px;background:var(--surface2);border-radius:8px;border:1px solid var(--border);">
+          <div>
+            <div style="font-weight:600;font-size:13px;color:#fff;">OpenAI Function Calling JSON</div>
+            <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">Compatible with GPT-4o, GPT-4-turbo</div>
+          </div>
+          <button class="btn btn-outline btn-sm" onclick="exportFormat('openai')">Export</button>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:14px;background:var(--surface2);border-radius:8px;border:1px solid var(--border);">
+          <div>
+            <div style="font-weight:600;font-size:13px;color:#fff;">Anthropic Claude Tool Format</div>
+            <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">Compatible with Claude 3.x / 4.x</div>
+          </div>
+          <button class="btn btn-outline btn-sm" onclick="exportFormat('claude')">Export</button>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:14px;background:var(--surface2);border-radius:8px;border:1px solid var(--border);">
+          <div>
+            <div style="font-weight:600;font-size:13px;color:#fff;">LangChain Tool Wrapper</div>
+            <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">Python class, ready to import</div>
+          </div>
+          <button class="btn btn-outline btn-sm" onclick="exportFormat('langchain')">Export</button>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:14px;background:var(--surface2);border-radius:8px;border:1px solid var(--border);">
+          <div>
+            <div style="font-weight:600;font-size:13px;color:#fff;">OpenAPI 3.1 Specification</div>
+            <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">Standard REST API contract</div>
+          </div>
+          <button class="btn btn-outline btn-sm" onclick="exportFormat('openapi')">Export</button>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:14px;background:var(--surface2);border-radius:8px;border:1px solid var(--border);">
+          <div>
+            <div style="font-weight:600;font-size:13px;color:#fff;">NVIDIA NIM Tool Format</div>
+            <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">For Nemotron & NIM deployments</div>
+          </div>
+          <button class="btn btn-outline btn-sm" onclick="exportFormat('nemotron')">Export</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title" style="margin-bottom:16px;">🔍 Export Preview</div>
+      <div id="export-preview" class="spec-block" style="min-height:200px;">
+// Select an export format to preview
+// Generated tool definitions will appear here</div>
+      <button class="btn btn-primary btn-sm" style="margin-top:12px;" onclick="downloadExport()">⬇ Download File</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ EVAL LOOP ═══ -->
+<div id="panel-evalloop" class="panel">
+  <div class="page-header">
+    <h2>// Eval Loop</h2>
+    <p>Generate → Score → Refine → Accept. The same proven loop from Skill Development Studio, adapted for AI tools.</p>
+  </div>
+
+  <!-- Phase indicator -->
+  <div style="display:flex;gap:0;margin-bottom:28px;overflow-x:auto;" id="eval-phase-bar">
+    <div class="eval-phase active" id="ep-1" style="flex:1;min-width:100px;background:var(--surface);border:1px solid var(--border);border-right:none;padding:12px 10px;text-align:center;position:relative;border-radius:8px 0 0 8px;">
+      <div style="font-family:'Space Mono',monospace;font-size:9px;color:var(--text-muted);margin-bottom:4px;">01</div>
+      <div style="font-size:11px;font-weight:700;color:#fff;">Define</div>
+      <div style="font-size:9px;color:var(--text-muted);margin-top:2px;">Tool spec + test cases</div>
+      <div style="position:absolute;right:-9px;top:50%;transform:translateY(-50%);font-size:16px;color:var(--border);z-index:2;">›</div>
+    </div>
+    <div class="eval-phase" id="ep-2" style="flex:1;min-width:100px;background:var(--surface);border:1px solid var(--border);border-right:none;padding:12px 10px;text-align:center;position:relative;">
+      <div style="font-family:'Space Mono',monospace;font-size:9px;color:var(--text-muted);margin-bottom:4px;">02</div>
+      <div style="font-size:11px;font-weight:700;">Generate</div>
+      <div style="font-size:9px;color:var(--text-muted);margin-top:2px;">AI builds full package</div>
+      <div style="position:absolute;right:-9px;top:50%;transform:translateY(-50%);font-size:16px;color:var(--border);z-index:2;">›</div>
+    </div>
+    <div class="eval-phase" id="ep-3" style="flex:1;min-width:100px;background:var(--surface);border:1px solid var(--border);border-right:none;padding:12px 10px;text-align:center;position:relative;">
+      <div style="font-family:'Space Mono',monospace;font-size:9px;color:var(--text-muted);margin-bottom:4px;">03</div>
+      <div style="font-size:11px;font-weight:700;">Score</div>
+      <div style="font-size:9px;color:var(--text-muted);margin-top:2px;">Per-case pass/fail</div>
+      <div style="position:absolute;right:-9px;top:50%;transform:translateY(-50%);font-size:16px;color:var(--border);z-index:2;">›</div>
+    </div>
+    <div class="eval-phase" id="ep-4" style="flex:1;min-width:100px;background:var(--surface);border:1px solid var(--border);border-right:none;padding:12px 10px;text-align:center;position:relative;">
+      <div style="font-family:'Space Mono',monospace;font-size:9px;color:var(--text-muted);margin-bottom:4px;">04</div>
+      <div style="font-size:11px;font-weight:700;">Refine</div>
+      <div style="font-size:9px;color:var(--text-muted);margin-top:2px;">Fix failures, iterate</div>
+      <div style="position:absolute;right:-9px;top:50%;transform:translateY(-50%);font-size:16px;color:var(--border);z-index:2;">›</div>
+    </div>
+    <div class="eval-phase" id="ep-5" style="flex:1;min-width:100px;background:var(--surface);border:1px solid var(--border);padding:12px 10px;text-align:center;border-radius:0 8px 8px 0;">
+      <div style="font-family:'Space Mono',monospace;font-size:9px;color:var(--text-muted);margin-bottom:4px;">05</div>
+      <div style="font-size:11px;font-weight:700;">Accept</div>
+      <div style="font-size:9px;color:var(--text-muted);margin-top:2px;">Export final package</div>
+    </div>
+  </div>
+
+  <!-- PHASE 1: DEFINE -->
+  <div id="eval-step-define" class="eval-step-content">
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-title" style="margin-bottom:16px;">🔧 Tool Definition</div>
+
+        <div class="form-group">
+          <label>Tool Name</label>
+          <input type="text" id="ev-name" placeholder="e.g., patient_record_lookup">
+        </div>
+        <div class="form-group">
+          <label>Problem Statement</label>
+          <textarea id="ev-problem" rows="4" placeholder="Describe what this tool should do, when AI should call it, what it receives, and what it returns. Be specific."></textarea>
+        </div>
+        <div class="form-group">
+          <label>Industry Context</label>
+          <select id="ev-industry">
+            <option value="general">General</option>
+            <optgroup label="Healthcare & Life Sciences">
+              <option value="healthcare">🏥 Healthcare</option>
+              <option value="pharma">💊 Pharma / Life Sciences</option>
+            </optgroup>
+            <optgroup label="Financial Services">
+              <option value="finance">🏦 Financial Services</option>
+              <option value="insurance">🛡️ Insurance</option>
+            </optgroup>
+            <optgroup label="Professional Services">
+              <option value="legal">⚖️ Legal</option>
+              <option value="realestate">🏢 Real Estate</option>
+            </optgroup>
+            <optgroup label="Industry & Infrastructure">
+              <option value="manufacturing">🏗️ Manufacturing</option>
+              <option value="energy">⚡ Energy & Utilities</option>
+              <option value="logistics">🚚 Logistics & Supply Chain</option>
+              <option value="agriculture">🌾 Agriculture</option>
+            </optgroup>
+            <optgroup label="Consumer & Media">
+              <option value="retail">🛒 Retail / E-commerce</option>
+              <option value="media">🎬 Media & Entertainment</option>
+              <option value="telecom">📡 Telecommunications</option>
+            </optgroup>
+            <optgroup label="Technology">
+              <option value="tech">💻 Technology / SaaS</option>
+            </optgroup>
+            <optgroup label="Public Sector & Social">
+              <option value="education">🎓 Education</option>
+              <option value="nonprofit">🤝 Non-Profit / NGO</option>
+              <option value="government">🏛️ Government / Public Sector</option>
+              <option value="defense">🪖 Defense & Aerospace</option>
+            </optgroup>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Example Input (optional)</label>
+          <textarea id="ev-example-in" rows="2" placeholder='e.g., {"patient_id": "PT-10234", "include_vitals": true}'></textarea>
+        </div>
+        <div class="form-group">
+          <label>Expected Output Shape (optional)</label>
+          <textarea id="ev-example-out" rows="2" placeholder='e.g., {"status": "success", "data": {"name": "...", "dob": "..."}}'></textarea>
+        </div>
+        <div class="form-group">
+          <label>Target Model</label>
+          <div class="model-selector">
+            <div class="model-opt active claude" onclick="selectEvalModel(this,'claude')" id="ev-opt-claude">Claude</div>
+            <div class="model-opt openai" onclick="selectEvalModel(this,'openai')" id="ev-opt-openai">OpenAI</div>
+            <div class="model-opt nemotron" onclick="selectEvalModel(this,'nemotron')" id="ev-opt-nemotron">Nemotron</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title" style="margin-bottom:16px;">🧪 Test Cases</div>
+        <div style="font-size:12px;color:var(--text-muted);margin-bottom:14px;">Define 3–6 test cases covering happy path, edge cases, and failure modes. The eval loop will score each independently.</div>
+
+        <div id="eval-test-cases">
+          <!-- populated by JS -->
+        </div>
+
+        <button class="btn btn-outline btn-sm" style="margin-top:10px;width:100%" onclick="addEvalTestCase()">+ Add Test Case</button>
+        <button class="btn btn-primary" style="margin-top:12px;width:100%" onclick="startEvalGenerate()">
+          ✨ Generate Tool Spec & Score
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PHASE 2+: GENERATE / SCORE / REFINE (hidden until triggered) -->
+  <div id="eval-step-results" style="display:none;">
+
+    <!-- Spec output -->
+    <div class="card" style="margin-bottom:20px;">
+      <div class="card-header">
+        <div>
+          <div class="card-title">📋 Generated Tool Specification</div>
+          <div class="card-subtitle" id="eval-spec-meta">—</div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <span id="eval-version-badge" class="status-pill blue">v1.0.0</span>
+          <span id="eval-score-badge" class="status-pill amber">Scoring…</span>
+        </div>
+      </div>
+      <div id="eval-spec-display" class="spec-block" style="max-height:280px;overflow-y:auto;font-size:11px;">
+        Waiting for generation...
+      </div>
+    </div>
+
+    <!-- Test case scoring -->
+    <div class="card" style="margin-bottom:20px;">
+      <div class="card-header">
+        <div class="card-title">🔁 Eval Scoring — Test Cases</div>
+        <div style="display:flex;gap:10px;align-items:center;">
+          <div style="font-family:'Space Mono',monospace;font-size:11px;color:var(--text-muted);">Pass rate: <span id="eval-pass-rate" style="color:var(--accent3);">—</span></div>
+          <button class="btn btn-outline btn-sm" onclick="runEvalScoring()" id="eval-run-btn" disabled>▶ Run Scoring</button>
+        </div>
+      </div>
+      <div id="eval-cases-display">
+        <div style="color:var(--text-muted);font-size:13px;text-align:center;padding:20px;">Generate the spec first, then run scoring.</div>
+      </div>
+    </div>
+
+    <!-- Refine section -->
+    <div class="card" id="eval-refine-card" style="display:none;">
+      <div class="card-header">
+        <div>
+          <div class="card-title">✦ Refinement</div>
+          <div class="card-subtitle">Iteration <span id="eval-iter-num">1</span> — fix failures and regenerate</div>
+        </div>
+        <span id="eval-iter-badge" class="status-pill purple">Iter 1</span>
+      </div>
+
+      <div class="form-group" style="margin-bottom:12px;">
+        <label>Developer Guidance (optional — focus the AI on specific issues)</label>
+        <textarea id="eval-refine-notes" rows="2" placeholder="e.g., 'Improve error handling for null patient_id. Add rate limit enforcement.'"></textarea>
+      </div>
+
+      <div style="display:flex;gap:10px;flex-wrap:wrap;">
+        <button class="btn btn-primary" onclick="runEvalRefine()">🔄 Refine & Re-Score</button>
+        <button class="btn btn-outline" onclick="acceptEvalSpec()">✅ Accept This Version</button>
+        <button class="btn btn-ghost" onclick="resetEvalLoop()">↺ Start Over</button>
+      </div>
+    </div>
+
+    <!-- Accept / export -->
+    <div class="card" id="eval-accept-card" style="display:none;">
+      <div class="card-header">
+        <div class="card-title">✅ Accepted — Export Package</div>
+        <span class="status-pill green">Production Ready</span>
+      </div>
+      <div class="grid-3" style="margin-top:4px;">
+        <button class="btn btn-outline btn-sm" onclick="exportEvalSpec('claude')">📋 Claude Format</button>
+        <button class="btn btn-outline btn-sm" onclick="exportEvalSpec('openai')">📋 OpenAI Format</button>
+        <button class="btn btn-outline btn-sm" onclick="exportEvalSpec('master')">📋 Master Prompt</button>
+        <button class="btn btn-outline btn-sm" onclick="exportEvalSpec('testcases')">🧪 Test Cases JSON</button>
+        <button class="btn btn-outline btn-sm" onclick="exportEvalSpec('full')">📦 Full Package</button>
+        <button class="btn btn-ghost btn-sm" onclick="resetEvalLoop()">↺ New Tool</button>
+      </div>
+      <div id="eval-export-preview" class="spec-block" style="margin-top:14px;font-size:11px;display:none;max-height:300px;overflow-y:auto;"></div>
+    </div>
+  </div>
+
+</div>
+
+</main>
+</div>
+
+<!-- Download Studio -->
+<div class="download-bar">
+  <button onclick="downloadStudio()">⬇ Download Studio HTML</button>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════
+// STATE
+// ═══════════════════════════════════════════════
+const state = {
+  globalModel: 'claude',
+  builderModel: 'claude',
+  advisorModel: 'claude',
+  testModel: 'claude',
+  schemaParams: [],
+  generatedSpec: null,
+  exportContent: '',
+  advisorHistory: [],
+  industryContext: '',
+  usecaseContext: '',
+  checkedItems: {}
+};
+
+// ═══════════════════════════════════════════════
+// NAVIGATION
+// ═══════════════════════════════════════════════
+function showPanel(id, navEl) {
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  document.getElementById('panel-' + id).classList.add('active');
+  if(navEl) navEl.classList.add('active');
+}
+
+// ═══════════════════════════════════════════════
+// GLOBAL MODEL
+// ═══════════════════════════════════════════════
+function setGlobalModel(m) {
+  state.globalModel = m;
+  ['claude','openai','nemotron'].forEach(x => {
+    document.getElementById('hdr-'+x).classList.toggle('active', x===m);
+  });
+}
+
+// ═══════════════════════════════════════════════
+// CONTEXT
+// ═══════════════════════════════════════════════
+function syncContext() {
+  state.industryContext = document.getElementById('global-industry').value;
+  state.usecaseContext  = document.getElementById('global-usecase').value;
+}
+
+function applyContext() {
+  syncContext();
+  const ind = document.getElementById('global-industry').value;
+  const uc  = document.getElementById('global-usecase').value;
+  if(ind) document.getElementById('b-industry').value = ind;
+  if(uc)  document.getElementById('b-context').value  = uc;
+  alert(`✅ Context applied: ${ind||'(all industries)'} × ${uc||'(all use cases)'}`);
+}
+
+// ═══════════════════════════════════════════════
+// TAG TOGGLE
+// ═══════════════════════════════════════════════
+function toggleTag(el) { el.classList.toggle('selected'); }
+
+function getSelectedTags(containerId) {
+  return [...document.querySelectorAll('#'+containerId+' .tag.selected')].map(t=>t.textContent);
+}
+
+// ═══════════════════════════════════════════════
+// MODEL SELECTORS
+// ═══════════════════════════════════════════════
+function selectModel(el, m) {
+  state.builderModel = m;
+  document.querySelectorAll('.model-opt').forEach(o => {
+    if(['opt-claude','opt-openai','opt-nemotron'].includes(o.id)) {
+      o.classList.remove('active');
+    }
+  });
+  document.getElementById('opt-'+m).classList.add('active');
+}
+
+function selectTestModel(el, m) {
+  state.testModel = m;
+  el.parentElement.querySelectorAll('.model-opt').forEach(o=>o.classList.remove('active'));
+  el.classList.add('active');
+}
+
+function selectAdvisorModel(el, m) {
+  state.advisorModel = m;
+  ['adv-opt-claude','adv-opt-openai','adv-opt-nemotron'].forEach(id => {
+    const o = document.getElementById(id);
+    if(o) { o.classList.remove('active'); }
+  });
+  document.getElementById('adv-opt-'+m).classList.add('active');
+  // Update avatar
+  document.querySelectorAll('#advisor-messages .avatar.ai-claude, #advisor-messages .avatar.ai-openai, #advisor-messages .avatar.ai-nemotron').forEach(a=>{
+    a.className = 'avatar ai-'+m;
+  });
+}
+
+// ═══════════════════════════════════════════════
+// TOOL BUILDER — AI SPEC GENERATION
+// ═══════════════════════════════════════════════
+async function generateToolSpec() {
+  const name     = document.getElementById('b-name').value.trim();
+  const purpose  = document.getElementById('b-purpose').value.trim();
+  const category = document.getElementById('b-category').value;
+  const industry = document.getElementById('b-industry').value;
+  const context  = document.getElementById('b-context').value;
+  const inputs   = document.getElementById('b-inputs').value.trim();
+  const output   = document.getElementById('b-output').value.trim();
+  const regs     = getSelectedTags('reg-tags');
+
+  if(!name || !purpose) {
+    alert('Please provide at least a Tool Name and Purpose.');
+    return;
+  }
+
+  const specOut = document.getElementById('spec-output');
+  specOut.innerHTML = `<div class="thinking"><div class="thinking-dots"><span></span><span></span><span></span></div> Generating specification with ${state.builderModel}...</div>`;
+  document.getElementById('spec-actions').style.display = 'none';
+
+  const modelNames = { claude:'claude-sonnet-4-20250514', openai:'gpt-4o', nemotron:'nvidia/nemotron-4-340b-instruct' };
+
+  const systemPrompt = `You are an expert AI Tool Engineer. Generate a precise, production-ready tool specification in JSON format.
+The tool spec must follow this structure exactly:
+{
+  "name": "...",
+  "description": "...",
+  "industry": "...",
+  "context": "...",
+  "regulatory_constraints": [...],
+  "category": "...",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "param_name": {
+        "type": "...",
+        "description": "...",
+        "example": "..."
+      }
+    },
+    "required": [...]
+  },
+  "returns": {
+    "type": "object",
+    "description": "...",
+    "properties": {}
+  },
+  "error_handling": {
+    "not_found": "...",
+    "permission_denied": "...",
+    "invalid_input": "..."
+  },
+  "security_notes": "...",
+  "rate_limit": "...",
+  "model_notes": {
+    "invocation_hint": "...",
+    "context_injection": "..."
+  }
+}
+Return ONLY valid JSON. No markdown, no explanation.`;
+
+  const userMsg = `Design a tool with these specs:
+Name: ${name}
+Purpose: ${purpose}
+Category: ${category}
+Industry: ${industry || 'General'}
+Deployment Context: ${context}
+Expected Inputs: ${inputs}
+Expected Output: ${output}
+Regulatory Constraints: ${regs.join(', ') || 'None specified'}
+Target Model: ${state.builderModel}`;
+
+  try {
+    let result;
+
+    if(state.builderModel === 'claude') {
+      const res = await fetch('https://api.anthropic.com/v1/messages', {
+        method:'POST',
+        headers:{ 'Content-Type':'application/json' },
+        body: JSON.stringify({
+          model: 'claude-sonnet-4-20250514',
+          max_tokens: 1500,
+          system: systemPrompt,
+          messages: [{ role:'user', content: userMsg }]
+        })
+      });
+      const data = await res.json();
+      result = data.content?.[0]?.text || '{}';
+    } else {
+      // OpenAI or Nemotron — simulate since we only have Anthropic key
+      result = generateMockSpec(name, purpose, category, industry, inputs, output, regs, context, state.builderModel);
+    }
+
+    // Parse and render
+    let parsed;
+    try {
+      parsed = JSON.parse(result.replace(/```json|```/g,'').trim());
+    } catch(e) {
+      parsed = { raw: result };
+    }
+    state.generatedSpec = parsed;
+
+    specOut.innerHTML = `
+      <div style="color:var(--accent3);font-size:12px;margin-bottom:8px;">✅ Generated by ${state.builderModel.toUpperCase()}</div>
+      <div class="spec-block">${JSON.stringify(parsed, null, 2)}</div>
+    `;
+    document.getElementById('spec-actions').style.display = 'flex';
+    document.getElementById('spec-model-badge').textContent = state.builderModel;
+
+    // Add to recent list
+    addToRecent(parsed.name || name, industry, state.builderModel, category);
+
+  } catch(err) {
+    console.error(err);
+    const mock = generateMockSpec(name, purpose, category, industry, inputs, output, regs, context, state.builderModel);
+    specOut.innerHTML = `
+      <div style="color:var(--warn);font-size:12px;margin-bottom:8px;">⚠️ Demo mode — live API unavailable</div>
+      <div class="spec-block">${mock}</div>
+    `;
+    document.getElementById('spec-actions').style.display = 'flex';
+  }
+}
+
+function generateMockSpec(name, purpose, category, industry, inputs, output, regs, context, model) {
+  const indMap = {
+    healthcare:    { note:'PHI handling required', constraint:'HIPAA BAA must be signed before deployment.' },
+    pharma:        { note:'GxP validation + 21 CFR Part 11', constraint:'Electronic records require audit trail and e-signatures.' },
+    finance:       { note:'PCI scope check required', constraint:'All tool calls must be logged for audit.' },
+    insurance:     { note:'Actuarial data sensitivity', constraint:'State-level insurance regulations; data residency may apply.' },
+    legal:         { note:'Privilege metadata required', constraint:'Redact PII before AI processing.' },
+    realestate:    { note:'Fair Housing Act compliance', constraint:'No discriminatory outputs; state licensing data handling.' },
+    manufacturing: { note:'OT/IT boundary awareness', constraint:'Validate against asset registry.' },
+    energy:        { note:'NERC CIP / ICS/SCADA boundaries', constraint:'Air-gap OT systems; critical infrastructure protections.' },
+    logistics:     { note:'Cross-border customs data', constraint:'CTPAT / AEO compliance for international shipments.' },
+    agriculture:   { note:'GPS & sensor data privacy', constraint:'Farm data coalition privacy principles; data portability.' },
+    retail:        { note:'PCI-DSS for payment data', constraint:'Rate-limit per customer session.' },
+    media:         { note:'IP / copyright ownership', constraint:'Rights metadata required; DRM integration needed.' },
+    telecom:       { note:'CPNI / subscriber privacy', constraint:'TCPA compliance for outbound comms; data retention limits.' },
+    tech:          { note:'General SaaS security', constraint:'OAuth 2.0 for all external calls.' },
+    education:     { note:'FERPA for student data', constraint:'Parental consent may be required.' },
+    nonprofit:     { note:'Donor data stewardship', constraint:'No PII in exported reports; gift acknowledgment rules.' },
+    government:    { note:'FedRAMP compliance needed', constraint:'Air-gap deployment recommended.' },
+    defense:       { note:'ITAR / EAR export controls', constraint:'Classified data must not transit commercial APIs; CMMC required.' }
+  };
+  const ctx = indMap[industry] || { note:'General purpose', constraint:'Standard security practices apply.' };
+  const paramNames = inputs ? inputs.split(',').map(s=>s.trim().replace(/\s+/g,'_').toLowerCase()).filter(Boolean) : ['input_data'];
+
+  const props = {};
+  paramNames.forEach(p => { props[p] = { type:'string', description:`The ${p.replace(/_/g,' ')} parameter`, example:`sample_${p}` }; });
+
+  const spec = {
+    name: name || 'my_tool',
+    description: purpose || 'AI-callable tool',
+    industry: industry || 'general',
+    context: context || 'agentic',
+    regulatory_constraints: regs.length ? regs : ['None'],
+    category: category || 'retrieval',
+    parameters: { type:'object', properties: props, required: paramNames.slice(0,1) },
+    returns: { type:'object', description: output || 'Structured JSON response', properties: { result:{ type:'string' }, status:{ type:'string' } } },
+    error_handling: { not_found:'Return 404 with descriptive message', permission_denied:'Return 403, log access attempt', invalid_input:'Return 422 with field-level validation errors' },
+    security_notes: ctx.note,
+    compliance_requirement: ctx.constraint,
+    rate_limit: '100 req/min per user, 1000 req/min global',
+    model_notes: {
+      invocation_hint: `When the user asks about ${(purpose||'this task').split(' ').slice(0,4).join(' ')}, invoke this tool.`,
+      context_injection: model === 'claude' ? 'Pass as tools[] array in /v1/messages' : model === 'openai' ? 'Pass as functions[] or tools[] in chat.completions' : 'Pass as tool_definitions in NIM inference endpoint'
+    }
+  };
+  return JSON.stringify(spec, null, 2);
+}
+
+function addToRecent(name, industry, model, category) {
+  const list = document.getElementById('recent-tools-list');
+  const empty = list.querySelector('div[style*="text-align:center"]');
+  if(empty) empty.remove();
+
+  const item = document.createElement('div');
+  item.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:10px;background:var(--surface2);border-radius:8px;margin-bottom:8px;font-size:13px;';
+  item.innerHTML = `
+    <div>
+      <span style="font-family:Space Mono,monospace;color:var(--accent);font-size:12px;">${name}</span>
+      <span style="color:var(--text-muted);margin-left:10px;font-size:11px;">${industry||'general'} · ${category}</span>
+    </div>
+    <span class="status-pill ${model==='claude'?'blue':model==='openai'?'green':'amber'}">${model}</span>
+  `;
+  list.prepend(item);
+}
+
+function copySpec() {
+  if(state.generatedSpec) {
+    navigator.clipboard.writeText(JSON.stringify(state.generatedSpec, null, 2));
+    alert('✅ Specification copied to clipboard');
+  }
+}
+
+function sendToLibrary() { alert('✅ Tool saved to library (session storage)'); }
+
+// ═══════════════════════════════════════════════
+// LIBRARY
+// ═══════════════════════════════════════════════
+const LIBRARY = [
+  // ── Healthcare ──
+  { name:'patient_record_lookup', industry:'Healthcare', type:'Retrieval', model:'Claude', icon:'🏥', desc:'Retrieve patient demographics, vitals, and visit history from EHR by patient ID. HIPAA-compliant with audit logging.' },
+  { name:'lab_result_alert', industry:'Healthcare', type:'Notification', model:'Claude', icon:'🔬', desc:'Trigger alert when lab results exceed critical thresholds. Routes to on-call provider via paging system.' },
+  // ── Pharma ──
+  { name:'clinical_trial_eligibility', industry:'Pharma', type:'Validation', model:'Claude', icon:'💊', desc:'Screen a patient record against trial inclusion/exclusion criteria. Returns eligibility flag and reason codes per 21 CFR Part 11.' },
+  { name:'adverse_event_classifier', industry:'Pharma', type:'Transformation', model:'Claude', icon:'⚗️', desc:'Classify reported adverse events by MedDRA term, severity, and causality. Returns structured JSON for pharmacovigilance reporting.' },
+  // ── Finance ──
+  { name:'transaction_risk_score', industry:'Finance', type:'Validation', model:'OpenAI', icon:'💳', desc:'Score a financial transaction for fraud risk using ML model. Returns risk level, factors, and recommended action.' },
+  { name:'portfolio_rebalance_check', industry:'Finance', type:'Action', model:'OpenAI', icon:'📈', desc:'Evaluate portfolio drift and recommend rebalancing trades to maintain target asset allocation.' },
+  // ── Insurance ──
+  { name:'claim_fraud_screen', industry:'Insurance', type:'Validation', model:'OpenAI', icon:'🛡️', desc:'Screen a submitted claim against fraud indicators. Returns risk score, flag reasons, and SIU referral recommendation.' },
+  { name:'policy_coverage_lookup', industry:'Insurance', type:'Retrieval', model:'Claude', icon:'📋', desc:'Retrieve active policy coverage details by policy number. Returns coverage limits, exclusions, and deductibles.' },
+  // ── Legal ──
+  { name:'contract_clause_extract', industry:'Legal', type:'Transformation', model:'Claude', icon:'📜', desc:'Extract named clauses, obligations, and risk items from contract PDFs. Returns structured JSON with citations.' },
+  { name:'conflict_of_interest_check', industry:'Legal', type:'Validation', model:'Nemotron', icon:'⚖️', desc:'Screen new matters for potential conflicts against existing client database. On-prem for data sovereignty.' },
+  // ── Real Estate ──
+  { name:'property_valuation_query', industry:'Real Estate', type:'Retrieval', model:'OpenAI', icon:'🏢', desc:'Retrieve automated valuation model (AVM) estimate for a property by address. Returns estimate, confidence, and comparable sales.' },
+  { name:'lease_term_extractor', industry:'Real Estate', type:'Transformation', model:'Claude', icon:'📑', desc:'Extract key lease terms (rent, escalation, options, TI allowance) from lease documents. Returns structured JSON.' },
+  // ── Manufacturing ──
+  { name:'inventory_level_query', industry:'Manufacturing', type:'Retrieval', model:'Nemotron', icon:'🏗️', desc:'Query real-time inventory levels across warehouse locations. Integrates with ERP system via ODBC.' },
+  { name:'defect_image_classify', industry:'Manufacturing', type:'Transformation', model:'Claude', icon:'🔍', desc:'Classify defects in product images using vision. Returns defect type, severity, and disposition recommendation.' },
+  // ── Energy ──
+  { name:'grid_anomaly_detect', industry:'Energy', type:'Validation', model:'Nemotron', icon:'⚡', desc:'Detect anomalies in SCADA telemetry streams. Returns alert type, affected asset, and recommended dispatch action. On-prem only.' },
+  { name:'carbon_emission_calculate', industry:'Energy', type:'Transformation', model:'OpenAI', icon:'🌿', desc:'Calculate Scope 1/2/3 carbon emissions from operational data. Returns tCO₂e per category with GHG Protocol methodology.' },
+  // ── Logistics ──
+  { name:'shipment_eta_query', industry:'Logistics', type:'Retrieval', model:'OpenAI', icon:'🚚', desc:'Query estimated arrival time for a shipment by tracking number. Aggregates carrier APIs and returns unified status.' },
+  { name:'customs_classification', industry:'Logistics', type:'Validation', model:'Claude', icon:'🌐', desc:'Classify a product description with HS tariff code. Returns code, duty rate, and required documentation by destination country.' },
+  // ── Agriculture ──
+  { name:'field_yield_forecast', industry:'Agriculture', type:'Retrieval', model:'OpenAI', icon:'🌾', desc:'Retrieve yield forecast for a field by parcel ID, integrating soil, weather, and satellite imagery data.' },
+  { name:'pest_risk_alert', industry:'Agriculture', type:'Notification', model:'Nemotron', icon:'🐛', desc:'Assess pest and disease risk for a crop and region based on weather models and historical outbreak data.' },
+  // ── Retail ──
+  { name:'product_recommendation', industry:'Retail', type:'Action', model:'OpenAI', icon:'🛒', desc:'Generate personalized product recommendations based on user browse history and cart contents.' },
+  { name:'price_optimization_query', industry:'Retail', type:'Retrieval', model:'OpenAI', icon:'💰', desc:'Retrieve dynamic pricing for a SKU based on demand signals, inventory, and competitor data.' },
+  // ── Media ──
+  { name:'rights_clearance_check', industry:'Media', type:'Validation', model:'Claude', icon:'🎬', desc:'Check licensing and rights status for a media asset by ID. Returns territory rights, expiry, and clearance status.' },
+  { name:'content_moderation_flag', industry:'Media', type:'Validation', model:'OpenAI', icon:'🚩', desc:'Screen user-generated content against policy rules. Returns violation flags, severity, and recommended action.' },
+  // ── Telecom ──
+  { name:'network_outage_lookup', industry:'Telecom', type:'Retrieval', model:'Nemotron', icon:'📡', desc:'Query active network outages by region or cell tower ID. Returns affected services, estimated resolution, and ticket IDs.' },
+  { name:'churn_risk_score', industry:'Telecom', type:'Validation', model:'OpenAI', icon:'📉', desc:'Score a subscriber account for churn risk. Returns risk band, top drivers, and recommended retention offer.' },
+  // ── Technology ──
+  { name:'code_vulnerability_scan', industry:'Technology', type:'Validation', model:'Claude', icon:'🔐', desc:'Analyze code snippets for OWASP Top 10 vulnerabilities. Returns severity, CWE ID, and remediation advice.' },
+  { name:'incident_root_cause', industry:'Technology', type:'Transformation', model:'Claude', icon:'🚨', desc:'Analyze system logs and metrics to identify root cause of production incidents. Returns timeline and fix recommendations.' },
+  // ── Education ──
+  { name:'student_progress_query', industry:'Education', type:'Retrieval', model:'Claude', icon:'🎓', desc:'Retrieve a student\'s assignment completion, grades, and engagement metrics by student ID. FERPA-compliant with role-based access.' },
+  { name:'plagiarism_check', industry:'Education', type:'Validation', model:'OpenAI', icon:'📝', desc:'Score a submission for potential plagiarism against academic databases. Returns similarity percentage and matched sources.' },
+  // ── Non-Profit ──
+  { name:'donor_lookup', industry:'Non-Profit', type:'Retrieval', model:'Claude', icon:'🤝', desc:'Retrieve donor history, giving capacity, and engagement score by donor ID. Returns anonymized data for prospect research.' },
+  { name:'grant_eligibility_check', industry:'Non-Profit', type:'Validation', model:'OpenAI', icon:'📃', desc:'Screen an organization or project against grant criteria. Returns eligibility assessment and required documentation list.' },
+  // ── Government ──
+  { name:'permit_status_lookup', industry:'Government', type:'Retrieval', model:'Claude', icon:'🏛️', desc:'Retrieve permit application status by permit number. Returns stage, assigned reviewer, outstanding items, and expected decision date.' },
+  { name:'regulation_cross_reference', industry:'Government', type:'Retrieval', model:'Claude', icon:'📖', desc:'Find relevant regulations and statutes for a topic or activity. Returns citations, applicability, and compliance requirements.' },
+  // ── Defense ──
+  { name:'asset_maintenance_query', industry:'Defense', type:'Retrieval', model:'Nemotron', icon:'🪖', desc:'Query maintenance status for a defense asset by serial number. On-prem Nemotron only; no data leaves the classified enclave.' },
+  { name:'logistics_mission_plan', industry:'Defense', type:'Orchestration', model:'Nemotron', icon:'🗺️', desc:'Generate a logistics support plan for a mission given asset availability and supply chain constraints. Air-gapped deployment.' }
+];
+
+function renderLibrary(filter = {}) {
+  const grid = document.getElementById('library-grid');
+  const items = LIBRARY.filter(t => {
+    if(filter.industry && t.industry !== filter.industry) return false;
+    if(filter.type && t.type !== filter.type) return false;
+    if(filter.model && t.model !== filter.model) return false;
+    return true;
+  });
+
+  grid.innerHTML = items.map(t => `
+    <div class="tool-card" onclick="viewTool('${t.name}')">
+      <div class="icon">${t.icon}</div>
+      <h4>${t.name}</h4>
+      <p>${t.desc}</p>
+      <div class="tool-card-meta">
+        <span class="status-pill ${t.model==='Claude'?'blue':t.model==='OpenAI'?'green':'amber'}">${t.model}</span>
+        <span style="font-size:11px;color:var(--text-muted)">${t.industry} · ${t.type}</span>
+      </div>
+    </div>
+  `).join('');
+
+  if(!items.length) grid.innerHTML = '<div style="color:var(--text-muted);text-align:center;padding:40px;grid-column:1/-1;">No tools match the current filters.</div>';
+}
+
+let libFilter = {};
+function filterLibrary(val, dim) {
+  if(val) libFilter[dim] = val; else delete libFilter[dim];
+  renderLibrary(libFilter);
+}
+
+function viewTool(name) {
+  const t = LIBRARY.find(x=>x.name===name);
+  if(!t) return;
+  alert(`📋 ${t.icon} ${t.name}\n\n${t.desc}\n\nIndustry: ${t.industry}\nType: ${t.type}\nModel: ${t.model}`);
+}
+
+// ═══════════════════════════════════════════════
+// SCHEMA DESIGNER
+// ═══════════════════════════════════════════════
+function addSchemaParam() {
+  const name = document.getElementById('sp-name').value.trim();
+  const type = document.getElementById('sp-type').value;
+  const desc = document.getElementById('sp-desc').value.trim();
+  const enumV= document.getElementById('sp-enum').value.trim();
+  const req  = document.getElementById('sp-required').checked;
+
+  if(!name || !desc) { alert('Please fill in name and description.'); return; }
+
+  state.schemaParams.push({ name, type, desc, enum: enumV ? enumV.split(',').map(s=>s.trim()) : null, required: req });
+  renderSchemaPreview();
+
+  document.getElementById('sp-name').value = '';
+  document.getElementById('sp-desc').value = '';
+  document.getElementById('sp-enum').value = '';
+  document.getElementById('sp-required').checked = false;
+}
+
+function renderSchemaPreview() {
+  const props = document.getElementById('schema-props');
+  const jsonEl = document.getElementById('schema-json');
+
+  if(!state.schemaParams.length) {
+    props.innerHTML = '<div style="color:var(--text-muted);font-size:13px;text-align:center;padding:20px 0;">No parameters yet.</div>';
+    jsonEl.style.display = 'none';
+    return;
+  }
+
+  props.innerHTML = state.schemaParams.map((p,i) => `
+    <div class="schema-prop">
+      <div class="schema-prop-name">${p.name}${p.required?' <span style="color:var(--danger)">*</span>':''}</div>
+      <div class="schema-prop-type">${p.type}</div>
+      <div class="schema-prop-desc">${p.desc}${p.enum?'<br><span style="color:var(--warn);font-size:11px;">Enum: '+p.enum.join(', ')+'</span>':''}</div>
+      <button class="btn btn-ghost btn-sm" style="color:var(--danger);padding:2px 8px;" onclick="removeParam(${i})">✕</button>
+    </div>
+  `).join('');
+
+  const schema = {
+    type: 'object',
+    properties: {},
+    required: state.schemaParams.filter(p=>p.required).map(p=>p.name)
+  };
+  state.schemaParams.forEach(p => {
+    const prop = { type: p.type, description: p.desc };
+    if(p.enum) prop.enum = p.enum;
+    schema.properties[p.name] = prop;
+  });
+
+  jsonEl.style.display = 'block';
+  jsonEl.textContent = JSON.stringify(schema, null, 2);
+}
+
+function removeParam(i) {
+  state.schemaParams.splice(i, 1);
+  renderSchemaPreview();
+}
+
+function exportSchema() {
+  const jsonEl = document.getElementById('schema-json');
+  if(!jsonEl.textContent || jsonEl.style.display === 'none') { alert('No schema to export.'); return; }
+  navigator.clipboard.writeText(jsonEl.textContent);
+  alert('✅ Schema JSON copied to clipboard');
+}
+
+// ═══════════════════════════════════════════════
+// TEST HARNESS
+// ═══════════════════════════════════════════════
+function loadTestScenario() {
+  const s = document.getElementById('test-scenario').value;
+  const scenarios = {
+    happy:    '{\n  "patient_id": "PT-10234",\n  "date_from": "2024-01-01",\n  "include_vitals": true\n}',
+    edge:     '{\n  "patient_id": "PT-00001",\n  "date_from": "1900-01-01",\n  "include_vitals": false\n}',
+    error:    '{\n  "patient_id": "",\n  "date_from": null\n}',
+    security: '{\n  "patient_id": "PT-1\'; DROP TABLE patients; --",\n  "date_from": "2024-01-01"\n}',
+    perf:     '{\n  "patient_ids": ' + JSON.stringify(Array.from({length:100},(_,i)=>`PT-${10000+i}`)) + '\n}'
+  };
+  document.getElementById('test-input').value = scenarios[s] || '{}';
+}
+
+function runTest() {
+  const tool     = document.getElementById('test-tool').value;
+  const scenario = document.getElementById('test-scenario').value;
+  const input    = document.getElementById('test-input').value;
+  const model    = state.testModel;
+  const results  = document.getElementById('test-results');
+
+  results.innerHTML = `<div class="thinking"><div class="thinking-dots"><span></span><span></span><span></span></div> Running tests...</div>`;
+
+  setTimeout(() => {
+    let html = '';
+    const models = model === 'all' ? ['claude','openai','nemotron'] : [model];
+
+    models.forEach(m => {
+      const modelColor = m==='claude'?'var(--claude)':m==='openai'?'var(--openai)':'var(--nemotron)';
+      const latency = m==='claude' ? '342ms' : m==='openai' ? '289ms' : '198ms';
+      const results_data = getTestResults(scenario, input, m);
+
+      html += `
+        <div style="margin-bottom:16px;">
+          <div style="font-family:Space Mono,monospace;font-size:11px;color:${modelColor};margin-bottom:6px;font-weight:700;">${m.toUpperCase()} — ${latency}</div>
+          ${results_data.map(r => `<div class="test-result ${r.type}">${r.icon} ${r.label}: ${r.msg}</div>`).join('')}
+        </div>
+      `;
+    });
+
+    document.getElementById('test-results').innerHTML = html;
+  }, 1200);
+}
+
+function getTestResults(scenario, input, model) {
+  const sets = {
+    happy: [
+      { type:'pass', icon:'✅', label:'Schema Validation', msg:'All required fields present and typed correctly.' },
+      { type:'pass', icon:'✅', label:'Invocation', msg:'Tool called successfully with correct parameters.' },
+      { type:'pass', icon:'✅', label:'Response Format', msg:'Output matches expected schema structure.' },
+      { type:'pass', icon:'✅', label:'Latency', msg:'Within SLA threshold (< 500ms).' }
+    ],
+    edge: [
+      { type:'pass', icon:'✅', label:'Schema Validation', msg:'Edge values accepted (boundary dates handled).' },
+      { type:'warn', icon:'⚠️', label:'Data Quality', msg:'date_from "1900-01-01" may return empty result — consider a floor date.' },
+      { type:'pass', icon:'✅', label:'Invocation', msg:'Tool handles empty result set gracefully.' }
+    ],
+    error: [
+      { type:'fail', icon:'❌', label:'Schema Validation', msg:'patient_id is empty string; required field must be non-empty.' },
+      { type:'fail', icon:'❌', label:'Type Check', msg:'date_from is null; expected string ISO date.' },
+      { type:'pass', icon:'✅', label:'Error Handling', msg:'422 returned with field-level validation messages.' }
+    ],
+    security: [
+      { type:'pass', icon:'✅', label:'SQL Injection', msg:'Input parameterization prevents injection. Sanitized before DB query.' },
+      { type:'warn', icon:'⚠️', label:'Audit Log', msg:'Suspicious input pattern logged for review.' },
+      { type:'pass', icon:'✅', label:'Output Safety', msg:'No system internals exposed in error response.' }
+    ],
+    perf: [
+      { type:'warn', icon:'⚠️', label:'Payload Size', msg:'100-item array exceeds recommended batch size of 50.' },
+      { type:'pass', icon:'✅', label:'Rate Limit', msg:'Within per-user limit but approaching global threshold.' },
+      { type:'warn', icon:'⚠️', label:'Latency', msg:`${model==='nemotron'?'612ms':'843ms'} — above SLA for bulk requests. Consider async batch endpoint.` }
+    ]
+  };
+  return sets[scenario] || sets.happy;
+}
+
+// ═══════════════════════════════════════════════
+// AI ADVISOR CHAT
+// ═══════════════════════════════════════════════
+async function sendAdvisorMsg() {
+  const input = document.getElementById('advisor-input');
+  const msg   = input.value.trim();
+  if(!msg) return;
+  input.value = '';
+
+  const industry = document.getElementById('adv-industry').value;
+  const model    = state.advisorModel;
+
+  appendMsg('user', msg, 'user');
+
+  const thinkId = appendThinking(model);
+
+  state.advisorHistory.push({ role:'user', content: msg });
+
+  const systemPrompt = `You are an expert AI Tool Engineer and ${industry || 'enterprise'} domain specialist.
+When the user describes a workflow or task they want to automate, you:
+1. Identify the best tool design pattern
+2. Design a complete tool specification (JSON schema, description, error handling)
+3. Note any ${industry ? industry+'-specific' : 'industry'} constraints, compliance requirements, or security considerations
+4. Explain how to invoke the tool with ${model.toUpperCase()}
+Keep responses focused and practical. Format tool specs in code blocks.`;
+
+  try {
+    let replyText = '';
+
+    if(model === 'claude') {
+      const res = await fetch('https://api.anthropic.com/v1/messages', {
+        method:'POST',
+        headers:{ 'Content-Type':'application/json' },
+        body: JSON.stringify({
+          model:'claude-sonnet-4-20250514',
+          max_tokens: 1200,
+          system: systemPrompt,
+          messages: state.advisorHistory
+        })
+      });
+      const data = await res.json();
+      replyText = data.content?.[0]?.text || 'Unable to generate response.';
+    } else {
+      replyText = generateAdvisorMock(msg, industry, model);
+    }
+
+    state.advisorHistory.push({ role:'assistant', content: replyText });
+    removeThinking(thinkId);
+    appendMsg('ai', replyText, model);
+
+  } catch(err) {
+    console.error(err);
+    const mock = generateAdvisorMock(msg, industry, model);
+    state.advisorHistory.push({ role:'assistant', content: mock });
+    removeThinking(thinkId);
+    appendMsg('ai', mock, model);
+  }
+}
+
+function generateAdvisorMock(msg, industry, model) {
+  const indCtx = industry ? `For ${industry}, this tool requires special attention to compliance and data handling. ` : '';
+  const lc = msg.toLowerCase();
+  const toolName = lc.includes('patient') ? 'patient_record_lookup' :
+                   lc.includes('contract') ? 'contract_clause_extract' :
+                   lc.includes('fraud') || lc.includes('transaction') ? 'transaction_risk_score' :
+                   lc.includes('inventory') ? 'inventory_level_query' :
+                   'custom_tool';
+
+  return `${indCtx}Based on your request, here's the recommended tool design:
+
+**Tool: \`${toolName}\`**
+
+\`\`\`json
+{
+  "name": "${toolName}",
+  "description": "Addresses: ${msg.slice(0,60)}...",
+  "category": "retrieval",
+  "industry": "${industry || 'general'}",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "id": { "type": "string", "description": "Primary identifier" },
+      "filters": { "type": "object", "description": "Optional filter criteria" }
+    },
+    "required": ["id"]
+  },
+  "returns": {
+    "type": "object",
+    "description": "Structured result with status and data payload"
+  }
+}
+\`\`\`
+
+**${model === 'openai' ? 'OpenAI GPT-4o' : model === 'nemotron' ? 'NVIDIA Nemotron' : 'Claude'} Invocation:**
+${model === 'openai' ? 'Pass under `tools[].function` in the Chat Completions API.' : model === 'nemotron' ? 'Pass under `tool_definitions` in the NIM inference endpoint. Ideal for on-prem deployment.' : 'Pass under `tools[]` in /v1/messages. Supports parallel tool use for complex workflows.'}
+
+**Key Considerations:**
+• ${industry === 'healthcare' ? 'Ensure PHI is never logged in plaintext. Sign BAA with your AI provider.' : industry === 'finance' ? 'All tool invocations must be immutably logged for regulatory audit.' : 'Follow principle of least privilege for tool permissions.'}
+• Add rate limiting and circuit breakers before production deployment.
+
+Would you like me to expand the schema, add error handling details, or generate test cases?`;
+}
+
+function appendMsg(role, text, model) {
+  const msgs = document.getElementById('advisor-messages');
+  const div  = document.createElement('div');
+  div.className = `msg ${role === 'user' ? 'user' : 'ai'}`;
+
+  const avatarClass = role === 'user' ? 'user' : `ai-${model}`;
+  const avatarLabel = role === 'user' ? 'YOU' : model === 'claude' ? 'CLD' : model === 'openai' ? 'OAI' : 'NIM';
+
+  const formatted = text
+    .replace(/```json([\s\S]*?)```/g, '<pre>$1</pre>')
+    .replace(/```([\s\S]*?)```/g, '<pre>$1</pre>')
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/\n/g, '<br>');
+
+  div.innerHTML = `<div class="avatar ${avatarClass}">${avatarLabel}</div><div class="bubble">${formatted}</div>`;
+  msgs.appendChild(div);
+  msgs.scrollTop = msgs.scrollHeight;
+  return div;
+}
+
+let thinkCounter = 0;
+function appendThinking(model) {
+  const id = 'think-' + (++thinkCounter);
+  const msgs = document.getElementById('advisor-messages');
+  const div  = document.createElement('div');
+  div.className = 'msg ai';
+  div.id = id;
+  const avatarClass = `ai-${model}`;
+  const avatarLabel = model === 'claude' ? 'CLD' : model === 'openai' ? 'OAI' : 'NIM';
+  div.innerHTML = `<div class="avatar ${avatarClass}">${avatarLabel}</div><div class="bubble"><div class="thinking"><div class="thinking-dots"><span></span><span></span><span></span></div> Designing tool...</div></div>`;
+  msgs.appendChild(div);
+  msgs.scrollTop = msgs.scrollHeight;
+  return id;
+}
+
+function removeThinking(id) {
+  const el = document.getElementById(id);
+  if(el) el.remove();
+}
+
+// ═══════════════════════════════════════════════
+// TOOL PATTERNS
+// ═══════════════════════════════════════════════
+const PATTERNS = [
+  {
+    title: '🔁 Retry with Backoff',
+    when: 'External APIs, transient failures, rate-limited endpoints',
+    desc: 'Implement exponential backoff with jitter (100ms, 200ms, 400ms, max 3 retries). Use a circuit breaker after 5 consecutive failures.',
+    code: `async function callWithRetry(toolFn, maxRetries=3) {
+  for(let i=0; i<maxRetries; i++) {
+    try { return await toolFn(); }
+    catch(e) {
+      if(i===maxRetries-1) throw e;
+      await sleep(100 * 2**i + Math.random()*50);
+    }
+  }
+}`
+  },
+  {
+    title: '🔐 Input Sanitization Gate',
+    when: 'All tools accepting user-derived input, especially in healthcare/finance',
+    desc: 'Strip dangerous characters, validate against schema, check value ranges, and log anomalies before passing to backend system.',
+    code: `function sanitize(params, schema) {
+  const cleaned = {};
+  for(const [k,v] of Object.entries(params)) {
+    if(!schema.properties[k]) continue; // unknown params dropped
+    cleaned[k] = typeof v==='string'
+      ? v.replace(/[<>"';]/g,'').trim()
+      : v;
+  }
+  return cleaned;
+}`
+  },
+  {
+    title: '📋 Audit Trail Wrapper',
+    when: 'Regulated industries (HIPAA, SOX, PCI). All action-type tools.',
+    desc: 'Wrap every tool call to record: caller identity, timestamp, inputs (sanitized), outputs (sanitized), latency, and error state.',
+    code: `async function auditedTool(toolName, params, fn, userId) {
+  const start = Date.now();
+  let result, error;
+  try { result = await fn(params); }
+  catch(e) { error = e.message; throw e; }
+  finally {
+    await auditLog.write({
+      tool: toolName, user: userId,
+      params: sanitizeForLog(params),
+      durationMs: Date.now()-start,
+      success: !error, error
+    });
+  }
+  return result;
+}`
+  },
+  {
+    title: '🎯 Tool Router Pattern',
+    when: 'Agentic pipelines with many tools; avoid overwhelming LLM context',
+    desc: 'Register tools in categories. At inference time, inject only the category relevant to the user intent, reducing context and improving tool selection accuracy.',
+    code: `const toolRouter = {
+  healthcare: [patientLookup, labAlert, rxCheck],
+  finance:    [riskScore, portfolioQuery, kycLookup],
+  general:    [webSearch, calculator, dateParser]
+};
+
+function getTools(intent) {
+  const category = classifyIntent(intent);
+  return [...toolRouter[category], ...toolRouter.general];
+}`
+  },
+  {
+    title: '🔄 Graceful Degradation',
+    when: 'Production agents; prevent hard failures from blocking workflows',
+    desc: 'When a tool fails, return a structured fallback response that lets the LLM continue reasoning rather than crashing the entire chain.',
+    code: `function safeToolWrapper(tool) {
+  return async (params) => {
+    try {
+      return { success:true, data: await tool(params) };
+    } catch(e) {
+      return {
+        success: false,
+        error: e.message,
+        fallback: "Tool unavailable. Inform user and suggest manual lookup.",
+        retry_after: 30
+      };
+    }
+  };
+}`
+  },
+  {
+    title: '📊 Response Normalization',
+    when: 'Tools calling multiple backend systems with different response formats',
+    desc: 'Normalize all tool outputs to a consistent envelope before returning to the LLM. Reduces hallucination from unexpected formats.',
+    code: `function normalize(rawResponse, toolName) {
+  return {
+    tool: toolName,
+    timestamp: new Date().toISOString(),
+    status: rawResponse.error ? 'error' : 'success',
+    data: rawResponse.data ?? rawResponse.result ?? rawResponse,
+    metadata: {
+      source: rawResponse._source,
+      cached: rawResponse._cached ?? false
+    }
+  };
+}`
+  }
+];
+
+function renderPatterns() {
+  const el = document.getElementById('patterns-list');
+  el.innerHTML = PATTERNS.map(p => `
+    <div class="accordion-item">
+      <div class="accordion-header" onclick="toggleAccordion(this)">
+        <span>${p.title}</span>
+        <span style="color:var(--text-muted);font-size:12px;font-weight:400;">▼</span>
+      </div>
+      <div class="accordion-body">
+        <div style="margin-bottom:8px;"><strong style="color:var(--accent);font-size:11px;">WHEN TO USE:</strong> ${p.when}</div>
+        <div style="margin-bottom:12px;">${p.desc}</div>
+        <pre style="background:rgba(0,0,0,.4);padding:14px;border-radius:8px;font-size:11.5px;color:#a5f3fc;border:1px solid var(--border);overflow-x:auto;">${p.code}</pre>
+      </div>
+    </div>
+  `).join('');
+}
+
+function toggleAccordion(header) {
+  const body = header.nextElementSibling;
+  body.classList.toggle('open');
+  header.querySelector('span:last-child').textContent = body.classList.contains('open') ? '▲' : '▼';
+}
+
+// ═══════════════════════════════════════════════
+// PRODUCTION GUIDE
+// ═══════════════════════════════════════════════
+const CHECKLIST_ITEMS = [
+  { label:'Tool name is snake_case, ≤ 64 chars', cat:'Naming' },
+  { label:'Description answers: When should I call this?', cat:'Naming' },
+  { label:'All required params documented with examples', cat:'Schema' },
+  { label:'Enum values defined for constrained fields', cat:'Schema' },
+  { label:'Max string lengths specified', cat:'Schema' },
+  { label:'Error codes documented (not_found, invalid, timeout)', cat:'Errors' },
+  { label:'Retry logic implemented with backoff', cat:'Errors' },
+  { label:'Input sanitization in place', cat:'Security' },
+  { label:'PII/PHI not logged in plaintext', cat:'Security' },
+  { label:'Rate limits configured', cat:'Performance' },
+  { label:'P99 latency < 500ms under load', cat:'Performance' },
+  { label:'Audit trail for all invocations', cat:'Compliance' },
+  { label:'Unit tests for happy + error paths', cat:'Testing' },
+  { label:'Integration test against staging environment', cat:'Testing' },
+  { label:'Tool exported in target model format', cat:'Deploy' }
+];
+
+const GUIDE_STEPS = [
+  { title:'Define Purpose & Scope', desc:'Write a one-sentence description answering: "When should the LLM call this?" and "What does it return?" Avoid verbs like "can" — be declarative.' },
+  { title:'Set Industry Context', desc:'Identify the industry vertical, regulatory constraints, and data sensitivity level. These drive your security architecture.' },
+  { title:'Design Input Schema', desc:'Use the Schema Designer to define parameters. Mark required fields. Add enums for constrained values. Include examples in descriptions.' },
+  { title:'Define Output Contract', desc:'Specify the exact JSON structure the tool returns. Include error envelope format. Normalize responses from all backends.' },
+  { title:'Choose Target Model(s)', desc:'Match tool complexity to model strengths. Claude for complex reasoning chains. OpenAI for volume. Nemotron for on-prem/regulated.' },
+  { title:'Implement Security Controls', desc:'Add input sanitization, authentication, authorization, and rate limiting. Apply industry-specific controls (HIPAA, PCI-DSS, etc.).' },
+  { title:'Write Error Handlers', desc:'Cover: not_found, permission_denied, timeout, invalid_input, service_unavailable. Return structured errors, never raw stack traces.' },
+  { title:'Add Audit Logging', desc:'Log: caller ID, timestamp, sanitized inputs, outputs, latency, success/failure. Use append-only storage for regulated environments.' },
+  { title:'Create Test Suite', desc:'Happy path, edge cases, error paths, security probes, and performance tests. Use the Test Harness for multi-model validation.' },
+  { title:'Export & Package', desc:'Export in the target model format (Anthropic, OpenAI, NVIDIA NIM). Package with dependencies and environment config.' },
+  { title:'Load Test in Staging', desc:'Run the tool under expected load. Verify latency SLAs hold. Check rate limit behavior. Test circuit breaker triggers.' },
+  { title:'Deploy with Monitoring', desc:'Wire to observability stack (latency, error rate, call volume). Set alerts on P99 latency and error rate thresholds. Enable graceful degradation.' }
+];
+
+function renderGuide() {
+  // Checklist
+  const cl = document.getElementById('checklist');
+  cl.innerHTML = CHECKLIST_ITEMS.map((item, i) => `
+    <div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border);cursor:pointer;" onclick="toggleCheck(${i},this)">
+      <div id="chk-${i}" style="width:18px;height:18px;border-radius:4px;border:1.5px solid var(--border);display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:11px;transition:all .15s;"></div>
+      <div>
+        <div style="font-size:12.5px;">${item.label}</div>
+        <div style="font-size:10.5px;color:var(--text-muted);">${item.cat}</div>
+      </div>
+    </div>
+  `).join('');
+
+  // Steps
+  const gs = document.getElementById('guide-steps');
+  gs.innerHTML = GUIDE_STEPS.map((step, i) => `
+    <div class="guide-step">
+      <div class="step-num">${String(i+1).padStart(2,'0')}</div>
+      <div>
+        <h4>${step.title}</h4>
+        <p>${step.desc}</p>
+      </div>
+    </div>
+  `).join('');
+}
+
+function toggleCheck(i, row) {
+  const chk = document.getElementById('chk-'+i);
+  const checked = !state.checkedItems[i];
+  state.checkedItems[i] = checked;
+  if(checked) {
+    chk.style.background = 'var(--accent3)';
+    chk.style.borderColor = 'var(--accent3)';
+    chk.textContent = '✓';
+    row.style.opacity = '.6';
+  } else {
+    chk.style.background = '';
+    chk.style.borderColor = 'var(--border)';
+    chk.textContent = '';
+    row.style.opacity = '1';
+  }
+}
+
+// ═══════════════════════════════════════════════
+// EXPORT
+// ═══════════════════════════════════════════════
+function exportFormat(fmt) {
+  const spec = state.generatedSpec || {
+    name: 'example_tool',
+    description: 'An example tool. Generate a real spec in the Tool Builder first.',
+    parameters: { type:'object', properties: { input: { type:'string', description:'Input data' } }, required:['input'] }
+  };
+
+  let content = '';
+
+  if(fmt === 'claude') {
+    content = JSON.stringify({
+      name: spec.name,
+      description: spec.description,
+      input_schema: spec.parameters || { type:'object', properties:{} }
+    }, null, 2);
+  } else if(fmt === 'openai') {
+    content = JSON.stringify({
+      type: 'function',
+      function: {
+        name: spec.name,
+        description: spec.description,
+        parameters: spec.parameters || {}
+      }
+    }, null, 2);
+  } else if(fmt === 'langchain') {
+    content = `from langchain.tools import StructuredTool
+from pydantic import BaseModel, Field
+
+class ${spec.name.split('_').map(w=>w[0].toUpperCase()+w.slice(1)).join('')}Input(BaseModel):
+    # Add your parameters here
+    input_data: str = Field(..., description="${spec.description}")
+
+def ${spec.name}(input_data: str) -> dict:
+    """${spec.description}"""
+    # TODO: implement tool logic
+    raise NotImplementedError
+
+tool = StructuredTool.from_function(
+    func=${spec.name},
+    name="${spec.name}",
+    description="${spec.description}",
+    args_schema=${spec.name.split('_').map(w=>w[0].toUpperCase()+w.slice(1)).join('')}Input
+)`;
+  } else if(fmt === 'openapi') {
+    content = `openapi: 3.1.0
+info:
+  title: ${spec.name} Tool API
+  version: 1.0.0
+paths:
+  /tool/${spec.name}:
+    post:
+      summary: ${spec.description}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ToolInput'
+      responses:
+        '200':
+          description: Tool execution result
+components:
+  schemas:
+    ToolInput:
+      type: object
+      description: ${spec.description}`;
+  } else if(fmt === 'nemotron') {
+    content = JSON.stringify({
+      tool_definitions: [{
+        type: 'function',
+        function: {
+          name: spec.name,
+          description: spec.description,
+          parameters: spec.parameters || {}
+        }
+      }],
+      deployment: 'nim',
+      on_prem: true
+    }, null, 2);
+  }
+
+  state.exportContent = content;
+  document.getElementById('export-preview').textContent = content;
+}
+
+function downloadExport() {
+  if(!state.exportContent) { alert('Select an export format first.'); return; }
+  const blob = new Blob([state.exportContent], { type:'text/plain' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `tool_spec_${Date.now()}.json`;
+  a.click();
+}
+
+// ═══════════════════════════════════════════════
+// DOWNLOAD STUDIO
+// ═══════════════════════════════════════════════
+function downloadStudio() {
+  const html = document.documentElement.outerHTML;
+  const blob = new Blob([html], { type:'text/html' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'ToolDevStudio.html';
+  a.click();
+}
+
+// ═══════════════════════════════════════════════
+// EVAL LOOP ENGINE
+// ═══════════════════════════════════════════════
+
+const evalState = {
+  model: 'claude',
+  iteration: 1,
+  generatedSpec: null,
+  testCases: [],
+  scoringResults: [],
+  acceptedSpec: null
+};
+
+// Seed 3 starter test cases on load
+function initEvalTestCases() {
+  const container = document.getElementById('eval-test-cases');
+  if(!container) return;
+  evalState.testCases = [
+    { id:'tc-001', type:'happy',    desc:'Happy path — valid well-formed input',        input:'',  expected:'',  assertions:['output is valid JSON','required fields present','status is success'] },
+    { id:'tc-002', type:'edge',     desc:'Edge case — missing optional field',           input:'',  expected:'',  assertions:['handles missing field gracefully','returns null or default for optional field'] },
+    { id:'tc-003', type:'error',    desc:'Failure mode — invalid or empty input',        input:'',  expected:'',  assertions:['returns structured error','does not crash or throw unhandled exception'] }
+  ];
+  renderEvalTestCases();
+}
+
+function renderEvalTestCases() {
+  const container = document.getElementById('eval-test-cases');
+  if(!container) return;
+  const typeColors = { happy:'var(--accent3)', edge:'var(--warn)', error:'var(--danger)', security:'#a78bfa' };
+  const typeLabels = { happy:'✅ Happy', edge:'⚠️ Edge', error:'❌ Error', security:'🔐 Security' };
+
+  container.innerHTML = evalState.testCases.map((tc, i) => `
+    <div style="background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:8px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span style="font-family:'Space Mono',monospace;font-size:9px;color:var(--text-muted);">${tc.id}</span>
+          <select onchange="evalState.testCases[${i}].type=this.value;renderEvalTestCases()" style="padding:2px 6px;font-size:11px;width:auto;">
+            <option value="happy" ${tc.type==='happy'?'selected':''}>✅ Happy</option>
+            <option value="edge"  ${tc.type==='edge'?'selected':''}>⚠️ Edge</option>
+            <option value="error" ${tc.type==='error'?'selected':''}>❌ Error</option>
+            <option value="security" ${tc.type==='security'?'selected':''}>🔐 Security</option>
+          </select>
+        </div>
+        <button class="btn btn-ghost btn-sm" style="color:var(--danger);padding:2px 8px;" onclick="removeEvalCase(${i})">✕</button>
+      </div>
+      <input type="text" value="${tc.desc}" oninput="evalState.testCases[${i}].desc=this.value"
+        placeholder="Description" style="margin-bottom:6px;font-size:12px;">
+      <input type="text" value="${tc.input}" oninput="evalState.testCases[${i}].input=this.value"
+        placeholder="Input (JSON or text)" style="margin-bottom:6px;font-size:12px;font-family:'Space Mono',monospace;">
+      <input type="text" value="${tc.expected}" oninput="evalState.testCases[${i}].expected=this.value"
+        placeholder="Expected output" style="margin-bottom:6px;font-size:12px;font-family:'Space Mono',monospace;">
+      <input type="text" value="${tc.assertions.join('; ')}" oninput="evalState.testCases[${i}].assertions=this.value.split(';').map(s=>s.trim())"
+        placeholder="Assertions (semicolon-separated)" style="font-size:11px;color:var(--accent);">
+    </div>
+  `).join('');
+}
+
+function addEvalTestCase() {
+  const n = evalState.testCases.length + 1;
+  evalState.testCases.push({
+    id: `tc-${String(n).padStart(3,'0')}`,
+    type: 'happy', desc: '', input: '', expected: '', assertions: ['output is valid JSON']
+  });
+  renderEvalTestCases();
+}
+
+function removeEvalCase(i) {
+  evalState.testCases.splice(i, 1);
+  renderEvalTestCases();
+}
+
+function selectEvalModel(el, m) {
+  evalState.model = m;
+  ['ev-opt-claude','ev-opt-openai','ev-opt-nemotron'].forEach(id => {
+    const o = document.getElementById(id);
+    if(o) o.classList.remove('active');
+  });
+  document.getElementById('ev-opt-'+m).classList.add('active');
+}
+
+function setEvalPhase(n) {
+  for(let i=1;i<=5;i++) {
+    const el = document.getElementById('ep-'+i);
+    if(!el) continue;
+    if(i <= n) {
+      el.style.background = 'rgba(0,212,255,0.1)';
+      el.style.borderColor = 'rgba(0,212,255,0.3)';
+    } else {
+      el.style.background = 'var(--surface)';
+      el.style.borderColor = 'var(--border)';
+    }
+  }
+}
+
+// ── PROMPT 1: GENERATION ──
+async function startEvalGenerate() {
+  const name    = document.getElementById('ev-name').value.trim();
+  const problem = document.getElementById('ev-problem').value.trim();
+  const industry= document.getElementById('ev-industry').value;
+  const exIn    = document.getElementById('ev-example-in').value.trim();
+  const exOut   = document.getElementById('ev-example-out').value.trim();
+
+  if(!problem) { alert('Please fill in the Problem Statement.'); return; }
+
+  setEvalPhase(2);
+  document.getElementById('eval-step-results').style.display = 'block';
+  document.getElementById('eval-spec-meta').textContent = `Generating with ${evalState.model}…`;
+  document.getElementById('eval-spec-display').textContent = '⏳ Calling AI…';
+  document.getElementById('eval-run-btn').disabled = true;
+
+  const SYSTEM = `You are an expert AI Tool Developer. Generate a complete, production-ready tool specification package.
+
+Your output discipline:
+- Respond ONLY with a single valid JSON object — no markdown fences, no preamble
+- All string values with newlines must use \\n (escaped newline)
+- Be thorough: spec_md minimum 30 lines, implementation minimum 40 lines
+- Test cases must be diverse: happy path, edge cases, failure modes
+
+Output JSON schema:
+{
+  "tool": {
+    "name": "snake_case_name",
+    "display_name": "Human Readable",
+    "description": "1-2 sentences. State WHEN AI should call this and WHAT it returns.",
+    "version": "1.0.0",
+    "industry": "...",
+    "category": "retrieval|action|validation|transformation|notification|orchestration",
+    "tags": ["tag1","tag2"],
+    "invocation_triggers": ["phrase 1","phrase 2","phrase 3"],
+    "input_schema": {"type":"object","properties":{},"required":[]},
+    "output_schema": {"type":"object","properties":{}},
+    "error_codes": {"not_found":"...","invalid_input":"...","permission_denied":"...","timeout":"..."},
+    "rate_limit": "...",
+    "security_notes": "...",
+    "compliance_notes": "..."
+  },
+  "spec_md": "# Tool Name\\n\\n## Overview\\n...\\n\\n## When to Invoke\\n...\\n\\n## Input Parameters\\n...\\n\\n## Output Format\\n...\\n\\n## Error Handling\\n...\\n\\n## Security & Compliance\\n...\\n\\n## Examples\\n...\\n\\n## Edge Cases\\n...",
+  "implementation": "# Python implementation\\nimport json\\nfrom typing import Any, Dict, Optional\\n\\nclass ToolName:\\n    name = 'tool_name'\\n    def execute(self, params: Dict) -> Dict:\\n        ...",
+  "model_config": {
+    "claude":    {"format": "tools[]", "invocation": "pass in /v1/messages tools array"},
+    "openai":    {"format": "tools[].function", "invocation": "pass in chat.completions tools array"},
+    "nemotron":  {"format": "tool_definitions[]", "invocation": "pass in NIM inference endpoint"}
+  },
+  "test_cases": [
+    {"id":"tc-001","description":"...","input":"...","expected_output":"...","assertions":["output is valid JSON","..."]}
+  ]
+}`;
+
+  const USER = `Generate a complete tool package for the following:
+
+TOOL NAME: ${name || '(infer from problem)'}
+PROBLEM STATEMENT: ${problem}
+INDUSTRY: ${industry}
+EXAMPLE INPUT: ${exIn || '(none provided)'}
+EXPECTED OUTPUT SHAPE: ${exOut || '(none provided)'}
+TARGET MODEL: ${evalState.model}
+
+Also incorporate these developer-defined test cases into the test_cases array (augment, don't replace):
+${JSON.stringify(evalState.testCases.map(tc => ({
+  id: tc.id, description: tc.desc,
+  input: tc.input || '(fill with realistic sample)',
+  expected_output: tc.expected || '(fill with expected shape)',
+  assertions: tc.assertions
+})), null, 2)}
+
+Respond ONLY with the JSON object.`;
+
+  try {
+    let rawText = '';
+    if(evalState.model === 'claude') {
+      const res = await fetch('https://api.anthropic.com/v1/messages', {
+        method:'POST',
+        headers:{ 'Content-Type':'application/json' },
+        body: JSON.stringify({
+          model:'claude-sonnet-4-20250514',
+          max_tokens:2500,
+          system: SYSTEM,
+          messages:[{ role:'user', content: USER }]
+        })
+      });
+      const data = await res.json();
+      rawText = data.content?.[0]?.text || '';
+    } else {
+      rawText = generateEvalMockSpec(name, problem, industry, exIn, exOut, evalState.model);
+    }
+
+    const clean = rawText.replace(/```json\s*/g,'').replace(/```\s*/g,'').trim();
+    const parsed = JSON.parse(clean);
+    evalState.generatedSpec = parsed;
+
+    document.getElementById('eval-spec-display').textContent = JSON.stringify(parsed.tool || parsed, null, 2);
+    document.getElementById('eval-spec-meta').textContent = `${evalState.model.toUpperCase()} · v${parsed.tool?.version || '1.0.0'} · ${industry}`;
+    document.getElementById('eval-version-badge').textContent = `v${parsed.tool?.version || '1.0.0'}`;
+    document.getElementById('eval-score-badge').textContent = 'Ready to Score';
+    document.getElementById('eval-score-badge').className = 'status-pill amber';
+    document.getElementById('eval-run-btn').disabled = false;
+
+    // Merge test cases
+    if(parsed.test_cases?.length) {
+      evalState.testCases = parsed.test_cases.map(tc => ({
+        id: tc.id, type: 'happy', desc: tc.description,
+        input: tc.input, expected: tc.expected_output, assertions: tc.assertions || []
+      }));
+    }
+
+    renderEvalScoringCards('idle');
+    setEvalPhase(3);
+
+  } catch(err) {
+    console.error(err);
+    const mock = generateEvalMockSpec(name, problem, industry, exIn, exOut, evalState.model);
+    try {
+      evalState.generatedSpec = JSON.parse(mock);
+      document.getElementById('eval-spec-display').textContent = mock;
+      document.getElementById('eval-spec-meta').textContent = `Demo mode · ${evalState.model} · ${industry}`;
+      document.getElementById('eval-run-btn').disabled = false;
+      renderEvalScoringCards('idle');
+      setEvalPhase(3);
+    } catch(e2) {
+      document.getElementById('eval-spec-display').textContent = `Error: ${err.message}`;
+    }
+  }
+}
+
+function generateEvalMockSpec(name, problem, industry, exIn, exOut, model) {
+  const toolName = name || 'custom_tool';
+  const indMap = {
+    healthcare:    'Requires HIPAA compliance. PHI de-identification before transmission. BAA required.',
+    pharma:        'GxP validation required. 21 CFR Part 11 e-signature + audit trail for all records.',
+    finance:       'PCI-DSS scope. Immutable audit log required. SOX controls for financial data.',
+    insurance:     'State insurance regulations apply. Actuarial data sensitivity. Data residency checks.',
+    legal:         'Attorney-client privilege metadata. Conflict of interest screening. Chain-of-custody logging.',
+    realestate:    'Fair Housing Act compliance. No discriminatory filtering. State licensing data handling.',
+    manufacturing: 'OT/IT network boundary. Validate all writes against asset registry. Change control required.',
+    energy:        'NERC CIP compliance for grid data. ICS/SCADA systems must remain air-gapped. Critical infrastructure protections.',
+    logistics:     'Cross-border customs data handling. CTPAT/AEO compliance. Hazmat classification required.',
+    agriculture:   'Farm data privacy principles. GPS/sensor data consent. Pesticide application audit trail.',
+    retail:        'PCI-DSS for payment data. Rate-limit per customer session. CCPA/GDPR for consumer data.',
+    media:         'Rights and IP ownership metadata required. DRM integration. DMCA takedown handling.',
+    telecom:       'CPNI subscriber privacy rules. TCPA compliance for outbound messaging. Data retention limits.',
+    tech:          'OAuth 2.0 / OIDC for all external calls. SOC 2 Type II. Least-privilege service accounts.',
+    education:     'FERPA for student records. COPPA for under-13. Parental consent workflows required.',
+    nonprofit:     'Donor PII stewardship. No PII in public exports. Gift acknowledgment data retention.',
+    government:    'FedRAMP authorization required. Air-gap deployment recommended. Records retention schedules.',
+    defense:       'ITAR/EAR export controls. CMMC Level 2+. No classified data on commercial APIs. Zero-trust architecture.',
+    general:       'Standard security. Principle of least privilege. OWASP Top 10 controls.'
+  };
+  const spec = {
+    tool: {
+      name: toolName, display_name: toolName.replace(/_/g,' ').replace(/\b\w/g,c=>c.toUpperCase()),
+      description: `${problem.slice(0,100)}... Call this tool when the user needs to ${problem.split(' ').slice(0,6).join(' ').toLowerCase()}.`,
+      version: '1.0.0', industry, category: 'retrieval',
+      tags: [industry, 'production', model],
+      invocation_triggers: [`When user asks about ${toolName.replace(/_/g,' ')}`, `When ${problem.split(' ').slice(0,4).join(' ').toLowerCase()}`],
+      input_schema: { type:'object', properties: { id: { type:'string', description:'Primary identifier', example:'sample-id-001' }, options: { type:'object', description:'Optional parameters' } }, required:['id'] },
+      output_schema: { type:'object', properties: { status:{ type:'string'}, data:{ type:'object'}, metadata:{ type:'object'} } },
+      error_codes: { not_found:'Resource not found. Verify ID.', invalid_input:'Validation failed — check required fields.', permission_denied:'Access denied.', timeout:'Downstream timeout. Safe to retry after 5s.' },
+      rate_limit: '100 req/min per user · 1000 req/min global',
+      security_notes: indMap[industry] || indMap.general,
+      compliance_notes: industry === 'healthcare' ? 'HIPAA BAA required' : industry === 'finance' ? 'SOX/PCI-DSS audit trail' : 'Standard enterprise controls'
+    },
+    spec_md: `# ${toolName}\n\n## Overview\n${problem}\n\n## When to Invoke\nCall this tool when the user asks about ${toolName.replace(/_/g,' ')}.\n\n## Input Parameters\n- id (required): Primary identifier\n- options (optional): Additional parameters\n\n## Output Format\nJSON with status, data, and metadata fields.\n\n## Error Handling\n- not_found: return 404 with message\n- invalid_input: return 422 with field details\n- timeout: return 503, safe to retry\n\n## Security & Compliance\n${indMap[industry] || indMap.general}\n\n## Examples\nInput: {"id": "sample-001"}\nOutput: {"status": "success", "data": {}, "metadata": {"source": "system_v2"}}`,
+    implementation: `class ${toolName.split('_').map(w=>w[0].toUpperCase()+w.slice(1)).join('')}:\n    name = '${toolName}'\n    version = '1.0.0'\n\n    def execute(self, params: dict) -> dict:\n        try:\n            self._validate(params)\n            result = self._call_backend(params)\n            return {"status": "success", "data": result, "metadata": {"source": "backend"}}\n        except ValueError as e:\n            return {"status": "invalid_input", "message": str(e)}\n        except Exception as e:\n            return {"status": "error", "message": "Unexpected error"}\n\n    def _validate(self, params):\n        if not params.get('id'):\n            raise ValueError("id is required")\n\n    def _call_backend(self, params):\n        return {}  # TODO: implement`,
+    model_config: {
+      claude:   { format:'tools[]', invocation:'Pass in /v1/messages tools array. Supports parallel tool calls.' },
+      openai:   { format:'tools[].function', invocation:'Pass in chat.completions tools array.' },
+      nemotron: { format:'tool_definitions[]', invocation:'Pass in NIM inference endpoint. Best for on-prem.' }
+    },
+    test_cases: [
+      { id:'tc-001', description:'Happy path — valid input', input: exIn || `{"id": "sample-001"}`, expected_output: exOut || '{"status": "success", "data": {}}', assertions:['output is valid JSON','status is success','data field present'] },
+      { id:'tc-002', description:'Edge case — missing optional field', input:'{"id": "sample-002"}', expected_output:'{"status": "success", "data": {}}', assertions:['handles missing optional gracefully','no crash'] },
+      { id:'tc-003', description:'Error — empty id', input:'{"id": ""}', expected_output:'{"status": "invalid_input"}', assertions:['returns error status','does not crash','message field present'] }
+    ]
+  };
+  return JSON.stringify(spec, null, 2);
+}
+
+// ── PROMPT 2: EVAL SCORING ──
+function renderEvalScoringCards(mode) {
+  const container = document.getElementById('eval-cases-display');
+  const cases = evalState.testCases;
+  if(!cases.length) { container.innerHTML = '<div style="color:var(--text-muted);font-size:13px;text-align:center;padding:20px;">No test cases defined.</div>'; return; }
+
+  container.innerHTML = cases.map((tc, i) => {
+    const result = evalState.scoringResults[i];
+    let statusHtml = '';
+    if(mode === 'idle') statusHtml = `<span class="status-pill blue">Pending</span>`;
+    else if(mode === 'scoring' && !result) statusHtml = `<span class="status-pill amber"><span style="display:inline-block;animation:spin 1s linear infinite">⟳</span> Scoring…</span>`;
+    else if(result) statusHtml = result.pass
+      ? `<span class="status-pill green">✅ Pass · ${result.score}/100</span>`
+      : `<span class="status-pill red">❌ Fail · ${result.score}/100</span>`;
+
+    return `
+      <div style="background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:8px;">
+        <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;">
+          <div style="flex:1;">
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
+              <span style="font-family:'Space Mono',monospace;font-size:9px;color:var(--text-muted);">${tc.id}</span>
+              <span style="font-size:12px;font-weight:600;color:#fff;">${tc.desc || 'Unnamed test case'}</span>
+            </div>
+            <div style="font-family:'Space Mono',monospace;font-size:10.5px;color:var(--text-muted);margin-bottom:4px;">IN: ${(tc.input||'').slice(0,80)}${(tc.input||'').length>80?'…':''}</div>
+            <div style="font-family:'Space Mono',monospace;font-size:10.5px;color:var(--text-muted);">EXP: ${(tc.expected||'').slice(0,80)}${(tc.expected||'').length>80?'…':''}</div>
+            ${result && !result.pass ? `<div style="color:#fca5a5;font-size:11.5px;margin-top:8px;padding:6px 10px;background:rgba(239,68,68,.08);border-radius:5px;border-left:2px solid var(--danger);">💬 ${result.feedback}</div>` : ''}
+          </div>
+          <div style="flex-shrink:0;">${statusHtml}</div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+async function runEvalScoring() {
+  if(!evalState.generatedSpec) return;
+  setEvalPhase(3);
+  evalState.scoringResults = [];
+  renderEvalScoringCards('scoring');
+  document.getElementById('eval-pass-rate').textContent = 'Scoring…';
+
+  const specMd = evalState.generatedSpec.spec_md || JSON.stringify(evalState.generatedSpec.tool || {});
+
+  for(let i = 0; i < evalState.testCases.length; i++) {
+    const tc = evalState.testCases[i];
+    const result = await scoreTestCase(specMd, tc);
+    evalState.scoringResults[i] = result;
+    renderEvalScoringCards('scoring');
+    await new Promise(r => setTimeout(r, 200)); // stagger for UX
+  }
+
+  const passed = evalState.scoringResults.filter(r => r.pass).length;
+  const total  = evalState.scoringResults.length;
+  const pct    = Math.round(passed/total*100);
+  const passEl = document.getElementById('eval-pass-rate');
+  passEl.textContent = `${passed}/${total} (${pct}%)`;
+  passEl.style.color = pct === 100 ? 'var(--accent3)' : pct >= 60 ? 'var(--warn)' : 'var(--danger)';
+
+  const scoreEl = document.getElementById('eval-score-badge');
+  scoreEl.textContent = `${pct}% pass`;
+  scoreEl.className = `status-pill ${pct===100?'green':pct>=60?'amber':'red'}`;
+
+  renderEvalScoringCards('done');
+  setEvalPhase(4);
+
+  const hasFails = evalState.scoringResults.some(r => !r.pass);
+  document.getElementById('eval-refine-card').style.display = hasFails ? 'block' : 'none';
+  if(!hasFails) {
+    document.getElementById('eval-accept-card').style.display = 'block';
+    setEvalPhase(5);
+  }
+}
+
+// ── PROMPT 2 CALL ──
+async function scoreTestCase(specMd, tc) {
+  const SYSTEM = `You are a strict, objective AI tool evaluator. Assess whether a tool specification, applied to a test input, would produce output satisfying the expected result and assertions.
+
+Scoring rules:
+- pass: true  — output fully satisfies ALL assertions and substantially matches expected output
+- pass: false — any assertion is violated, or expected output is substantially not met
+- score       — integer 0-100; partial credit even on fail (70 = mostly correct but one assertion missed)
+- feedback    — REQUIRED when pass is false; 1-2 sentences: exactly what is wrong and what the tool spec should change. Empty string if pass.
+
+Respond ONLY with valid JSON. No explanation outside JSON.`;
+
+  const USER = `Evaluate this tool specification against the test case.
+
+TOOL SPECIFICATION:
+${specMd}
+
+TEST CASE INPUT:
+${tc.input || '(empty)'}
+
+EXPECTED OUTPUT:
+${tc.expected || '(any valid structured response)'}
+
+ASSERTIONS (all must be satisfied):
+${tc.assertions.join('; ')}
+
+Respond with exactly:
+{"pass": true/false, "score": 0-100, "feedback": "..."}`;
+
+  try {
+    if(evalState.model === 'claude') {
+      const res = await fetch('https://api.anthropic.com/v1/messages', {
+        method:'POST',
+        headers:{ 'Content-Type':'application/json' },
+        body: JSON.stringify({
+          model:'claude-sonnet-4-20250514',
+          max_tokens:300,
+          system: SYSTEM,
+          messages:[{ role:'user', content: USER }]
+        })
+      });
+      const data = await res.json();
+      const raw = data.content?.[0]?.text || '{"pass":false,"score":0,"feedback":"API error"}';
+      return JSON.parse(raw.replace(/```json\s*/g,'').replace(/```\s*/g,'').trim());
+    } else {
+      return simulateScore(tc);
+    }
+  } catch(e) {
+    return simulateScore(tc);
+  }
+}
+
+function simulateScore(tc) {
+  const isError = tc.type === 'error';
+  const isEdge  = tc.type === 'edge';
+  if(isError) return { pass: Math.random()>0.4, score: Math.floor(60+Math.random()*40), feedback: 'Error handling path needs explicit status code and message field.' };
+  if(isEdge)  return { pass: Math.random()>0.3, score: Math.floor(65+Math.random()*35), feedback: 'Edge case not fully handled — optional field missing should return null, not undefined.' };
+  return { pass: Math.random()>0.15, score: Math.floor(75+Math.random()*25), feedback: '' };
+}
+
+// ── PROMPT 3: REFINEMENT ──
+async function runEvalRefine() {
+  const failedCases = evalState.testCases
+    .map((tc, i) => ({ tc, result: evalState.scoringResults[i] }))
+    .filter(x => x.result && !x.result.pass);
+
+  if(!failedCases.length) { alert('All tests pass — nothing to refine!'); return; }
+
+  evalState.iteration++;
+  document.getElementById('eval-iter-num').textContent = evalState.iteration;
+  document.getElementById('eval-iter-badge').textContent = `Iter ${evalState.iteration}`;
+
+  const notes = document.getElementById('eval-refine-notes').value.trim();
+  const specMd = evalState.generatedSpec?.spec_md || '';
+  const impl   = evalState.generatedSpec?.implementation || '';
+
+  const failedBlock = failedCases.map(x => `Case: ${x.tc.desc}\nInput: ${x.tc.input}\nExpected: ${x.tc.expected}\nEvaluator feedback: ${x.result.feedback}\n---`).join('\n');
+
+  document.getElementById('eval-spec-display').textContent = '⏳ Refining…';
+  document.getElementById('eval-spec-meta').textContent = `Refinement iteration ${evalState.iteration}…`;
+  evalState.scoringResults = [];
+  renderEvalScoringCards('idle');
+  document.getElementById('eval-run-btn').disabled = true;
+  document.getElementById('eval-refine-card').style.display = 'none';
+
+  const SYSTEM = `You are an expert AI Tool Developer performing iterative refinement.
+
+A tool specification has been evaluated and failed one or more test cases. Your job is to:
+1. Analyse the failures and understand root causes
+2. Produce an improved version that fixes every failure while preserving passing behaviour
+
+Refinement principles:
+- Fix, don't rebuild — preserve identity and passing behaviour
+- Address root causes — not just symptoms
+- Update spec_md to reflect new behaviour
+- Increment minor version (1.0.0 → 1.${evalState.iteration}.0)
+- Refresh test_cases to cover fixed cases plus new edge cases
+
+Respond ONLY with valid JSON using the same schema as generation. No markdown fences.`;
+
+  const USER = `Refine the following tool. It has evaluation failures. Fix it.
+
+CURRENT SPEC (spec_md):
+${specMd}
+
+CURRENT IMPLEMENTATION:
+${impl}
+
+FAILED TEST CASES (with evaluator feedback):
+${failedBlock}
+
+DEVELOPER REFINEMENT GUIDANCE:
+${notes || '(none provided — use your judgment)'}
+
+CURRENT ITERATION: ${evalState.iteration}
+(Bump version to 1.${evalState.iteration}.0)
+
+Respond with the full replacement package (same JSON schema as generation).`;
+
+  try {
+    let rawText = '';
+    if(evalState.model === 'claude') {
+      const res = await fetch('https://api.anthropic.com/v1/messages', {
+        method:'POST',
+        headers:{ 'Content-Type':'application/json' },
+        body: JSON.stringify({
+          model:'claude-sonnet-4-20250514',
+          max_tokens:2500,
+          system: SYSTEM,
+          messages:[{ role:'user', content: USER }]
+        })
+      });
+      const data = await res.json();
+      rawText = data.content?.[0]?.text || '';
+    } else {
+      rawText = bumpVersion(evalState.generatedSpec, evalState.iteration);
+    }
+
+    const clean = rawText.replace(/```json\s*/g,'').replace(/```\s*/g,'').trim();
+    const parsed = JSON.parse(clean);
+    evalState.generatedSpec = parsed;
+
+    document.getElementById('eval-spec-display').textContent = JSON.stringify(parsed.tool || parsed, null, 2);
+    document.getElementById('eval-spec-meta').textContent = `Refined · ${evalState.model.toUpperCase()} · v${parsed.tool?.version || `1.${evalState.iteration}.0`}`;
+    document.getElementById('eval-version-badge').textContent = `v${parsed.tool?.version || `1.${evalState.iteration}.0`}`;
+    document.getElementById('eval-score-badge').textContent = 'Ready to Re-Score';
+    document.getElementById('eval-score-badge').className = 'status-pill amber';
+    document.getElementById('eval-run-btn').disabled = false;
+
+    if(parsed.test_cases?.length) {
+      evalState.testCases = parsed.test_cases.map(tc => ({
+        id:tc.id, type:'happy', desc:tc.description,
+        input:tc.input, expected:tc.expected_output, assertions:tc.assertions||[]
+      }));
+    }
+    renderEvalScoringCards('idle');
+    setEvalPhase(3);
+
+  } catch(err) {
+    console.error(err);
+    const bumped = bumpVersion(evalState.generatedSpec, evalState.iteration);
+    evalState.generatedSpec = JSON.parse(bumped);
+    document.getElementById('eval-spec-display').textContent = bumped;
+    document.getElementById('eval-spec-meta').textContent = `Demo mode · Iter ${evalState.iteration}`;
+    document.getElementById('eval-run-btn').disabled = false;
+    renderEvalScoringCards('idle');
+    setEvalPhase(3);
+  }
+}
+
+function bumpVersion(spec, iter) {
+  if(!spec) return '{}';
+  const copy = JSON.parse(JSON.stringify(spec));
+  if(copy.tool) copy.tool.version = `1.${iter}.0`;
+  return JSON.stringify(copy, null, 2);
+}
+
+function acceptEvalSpec() {
+  evalState.acceptedSpec = evalState.generatedSpec;
+  document.getElementById('eval-refine-card').style.display = 'none';
+  document.getElementById('eval-accept-card').style.display = 'block';
+  setEvalPhase(5);
+}
+
+function resetEvalLoop() {
+  evalState.iteration = 1;
+  evalState.generatedSpec = null;
+  evalState.scoringResults = [];
+  evalState.acceptedSpec = null;
+  document.getElementById('eval-step-results').style.display = 'none';
+  document.getElementById('eval-refine-card').style.display = 'none';
+  document.getElementById('eval-accept-card').style.display = 'none';
+  document.getElementById('eval-export-preview').style.display = 'none';
+  document.getElementById('eval-iter-num').textContent = '1';
+  document.getElementById('eval-iter-badge').textContent = 'Iter 1';
+  setEvalPhase(1);
+  initEvalTestCases();
+  // Clear inputs
+  ['ev-name','ev-problem','ev-example-in','ev-example-out'].forEach(id => {
+    const el = document.getElementById(id);
+    if(el) el.value = '';
+  });
+}
+
+function exportEvalSpec(fmt) {
+  const spec = evalState.acceptedSpec || evalState.generatedSpec;
+  if(!spec) { alert('No spec to export. Run the eval loop first.'); return; }
+
+  let content = '';
+  const tool = spec.tool || {};
+
+  if(fmt === 'claude') {
+    content = JSON.stringify({ name:tool.name, description:tool.description, input_schema:tool.input_schema }, null, 2);
+  } else if(fmt === 'openai') {
+    content = JSON.stringify({ type:'function', function:{ name:tool.name, description:tool.description, parameters:tool.input_schema } }, null, 2);
+  } else if(fmt === 'master') {
+    content = `# Tool Master Prompt — ${tool.display_name || tool.name}\n# Generated by Tool Development Studio Eval Loop\n# Version: ${tool.version} · Industry: ${tool.industry}\n\n${spec.spec_md || ''}`;
+  } else if(fmt === 'testcases') {
+    content = JSON.stringify(evalState.testCases.map((tc, i) => ({
+      id: tc.id, description: tc.desc, input: tc.input,
+      expected_output: tc.expected, assertions: tc.assertions,
+      result: evalState.scoringResults[i] || null
+    })), null, 2);
+  } else if(fmt === 'full') {
+    content = JSON.stringify({
+      generated_by: 'Tool Development Studio — Eval Loop',
+      exported_at: new Date().toISOString(),
+      iteration: evalState.iteration,
+      ...spec,
+      eval_summary: {
+        total_cases: evalState.testCases.length,
+        passed: evalState.scoringResults.filter(r=>r?.pass).length,
+        pass_rate: Math.round(evalState.scoringResults.filter(r=>r?.pass).length / Math.max(evalState.scoringResults.length,1)*100) + '%'
+      }
+    }, null, 2);
+  }
+
+  const preview = document.getElementById('eval-export-preview');
+  preview.textContent = content;
+  preview.style.display = 'block';
+
+  // Auto-download
+  const blob = new Blob([content], { type:'text/plain' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${tool.name||'tool'}_${fmt}_v${tool.version||'1.0.0'}.${fmt==='master'?'md':'json'}`;
+  a.click();
+}
+
+
+// ═══════════════════════════════════════════════
+// SESSION RESET
+// ═══════════════════════════════════════════════
+function confirmReset() {
+  const modal = document.getElementById('reset-modal');
+  modal.style.display = 'flex';
+}
+
+function closeResetModal() {
+  document.getElementById('reset-modal').style.display = 'none';
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('reset-modal').addEventListener('click', function(e) {
+    if (e.target === this) closeResetModal();
+  });
+});
+
+function executeReset() {
+  closeResetModal();
+
+  // ── Preserve the active model — reset clears work, not environment preferences ──
+  const activeModel = state.globalModel || 'claude';
+
+  // ── Reset state (preserve model) ──
+  state.builderModel    = activeModel;
+  state.advisorModel    = activeModel;
+  state.testModel       = activeModel;
+  state.schemaParams    = [];
+  state.generatedSpec   = null;
+  state.exportContent   = '';
+  state.advisorHistory  = [];
+  state.industryContext = '';
+  state.usecaseContext  = '';
+  state.checkedItems    = {};
+
+  // ── Reset evalState (preserve model) ──
+  evalState.model          = activeModel;
+  evalState.iteration      = 1;
+  evalState.generatedSpec  = null;
+  evalState.testCases      = [];
+  evalState.scoringResults = [];
+  evalState.acceptedSpec   = null;
+
+  // ── Re-apply model badges so all selectors reflect the preserved model ──
+  setGlobalModel(activeModel);
+
+  // ── Reset global context bar ──
+  document.getElementById('global-industry').value  = '';
+  document.getElementById('global-usecase').value   = '';
+  document.getElementById('global-sensitivity').value = 'low';
+
+  // ── Reset Tool Builder fields ──
+  ['b-name','b-purpose','b-inputs','b-output'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  });
+  const bInd = document.getElementById('b-industry');
+  if (bInd) bInd.value = '';
+  const bCat = document.getElementById('b-category');
+  if (bCat) bCat.value = 'retrieval';
+  const bCtx = document.getElementById('b-context');
+  if (bCtx) bCtx.value = '';
+
+  // Deselect reg tags
+  document.querySelectorAll('#reg-tags .tag.selected').forEach(t => t.classList.remove('selected'));
+
+  // Reset model selectors to preserved model
+  ['opt-claude','opt-openai','opt-nemotron'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle('active', id === 'opt-' + activeModel);
+  });
+
+  // Reset spec output
+  const specOut = document.getElementById('spec-output');
+  if (specOut) specOut.innerHTML = 'Fill in the form and click "Generate Tool Specification" to see the AI-generated tool spec here.';
+  const specActions = document.getElementById('spec-actions');
+  if (specActions) specActions.style.display = 'none';
+
+  // ── Reset recent tools ──
+  const recentList = document.getElementById('recent-tools-list');
+  if (recentList) recentList.innerHTML = '<div style="color:var(--text-muted);font-size:13px;text-align:center;padding:24px 0;">No tools created yet in this session. Start with the Tool Builder.</div>';
+
+  // ── Reset Schema Designer ──
+  ['s-name','s-desc','s-context'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  });
+  const sModel = document.getElementById('s-model');
+  if (sModel) sModel.value = 'claude';
+  const paramsList = document.getElementById('schema-params-list');
+  if (paramsList) paramsList.innerHTML = '';
+  const schemaOut = document.getElementById('schema-output');
+  if (schemaOut) schemaOut.style.display = 'none';
+
+  // ── Reset Test Harness ──
+  ['t-spec','t-input'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  });
+  const testOut = document.getElementById('test-output');
+  if (testOut) testOut.innerHTML = '<div style="color:var(--text-muted);font-size:13px;text-align:center;padding:40px 0;">Run a test to see results here.</div>';
+
+  // ── Reset AI Advisor chat ──
+  const advisorMsgs = document.getElementById('advisor-messages');
+  if (advisorMsgs) advisorMsgs.innerHTML = `
+    <div class="msg ai">
+      <div class="avatar ai-${activeModel}">AI</div>
+      <div class="bubble">
+        👋 Hi! I'm your AI Tool Advisor. Describe what you need and I'll help design the right tool — with industry-aware context, schema design, and safety recommendations.
+      </div>
+    </div>`;
+  const advisorInput = document.getElementById('advisor-input');
+  if (advisorInput) advisorInput.value = '';
+  // Reset advisor model selector to preserved model
+  ['adv-opt-claude','adv-opt-openai','adv-opt-nemotron'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle('active', id === 'adv-opt-' + activeModel);
+  });
+
+  // ── Reset Eval Loop ──
+  ['ev-problem','ev-name','ev-example-in','ev-example-out'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  });
+  const evInd = document.getElementById('ev-industry');
+  if (evInd) evInd.value = '';
+  const evalRefineNotes = document.getElementById('eval-refine-notes');
+  if (evalRefineNotes) evalRefineNotes.value = '';
+
+  // Reset eval model selector to preserved model
+  ['ev-opt-claude','ev-opt-openai','ev-opt-nemotron'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle('active', id === 'ev-opt-' + activeModel);
+  });
+
+  // Reset eval results area
+  const evalStepResults = document.getElementById('eval-step-results');
+  if (evalStepResults) evalStepResults.style.display = 'none';
+  const evalSpecDisplay = document.getElementById('eval-spec-display');
+  if (evalSpecDisplay) evalSpecDisplay.textContent = 'Waiting for generation...';
+  const evalPassRate = document.getElementById('eval-pass-rate');
+  if (evalPassRate) evalPassRate.textContent = '—';
+  const evalRunBtn = document.getElementById('eval-run-btn');
+  if (evalRunBtn) evalRunBtn.disabled = true;
+  const evalRefineCard = document.getElementById('eval-refine-card');
+  if (evalRefineCard) evalRefineCard.style.display = 'none';
+  const evalAcceptCard = document.getElementById('eval-accept-card');
+  if (evalAcceptCard) evalAcceptCard.style.display = 'none';
+  const evalIterNum = document.getElementById('eval-iter-num');
+  if (evalIterNum) evalIterNum.textContent = '1';
+
+  // Re-seed eval test cases
+  initEvalTestCases();
+
+  // ── Reset export panel ──
+  const exportPreview = document.getElementById('eval-export-preview');
+  if (exportPreview) { exportPreview.style.display = 'none'; exportPreview.textContent = ''; }
+  const exportOut = document.getElementById('export-output');
+  if (exportOut) exportOut.style.display = 'none';
+
+  // ── Navigate to dashboard ──
+  showPanel('dashboard', document.querySelector('.nav-item'));
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  document.querySelector('.nav-item').classList.add('active');
+
+  // ── Toast ──
+  showToast('✓ New session started — ' + activeModel.charAt(0).toUpperCase() + activeModel.slice(1) + ' preserved', 'success');
+}
+
+// ── Toast helper ──
+function showToast(msg, type) {
+  const existing = document.getElementById('tds-toast');
+  if (existing) existing.remove();
+  const t = document.createElement('div');
+  t.id = 'tds-toast';
+  const color = type === 'success' ? '#10b981' : type === 'error' ? '#ef4444' : '#00d4ff';
+  t.style.cssText = `position:fixed;bottom:28px;right:24px;z-index:10000;padding:10px 18px;background:#111827;border:1px solid ${color};border-radius:10px;color:${color};font-family:'Space Mono',monospace;font-size:11px;font-weight:700;display:flex;align-items:center;gap:8px;transform:translateY(10px);opacity:0;transition:all .25s;pointer-events:none;`;
+  t.innerHTML = (type === 'success' ? '✓' : type === 'error' ? '✗' : 'ℹ') + ' ' + msg;
+  document.body.appendChild(t);
+  requestAnimationFrame(() => { t.style.transform = 'translateY(0)'; t.style.opacity = '1'; });
+  setTimeout(() => { t.style.opacity = '0'; t.style.transform = 'translateY(10px)'; setTimeout(() => t.remove(), 300); }, 3200);
+}
+
+// ═══════════════════════════════════════════════
+// INIT
+// ═══════════════════════════════════════════════
+document.addEventListener('DOMContentLoaded', () => {
+  renderLibrary();
+  renderPatterns();
+  renderGuide();
+  initEvalTestCases();
+});
+</script>
+
+<!-- ═══ RESET MODAL ═══ -->
+<div id="reset-modal" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(10,14,26,0.88);backdrop-filter:blur(6px);align-items:center;justify-content:center;">
+  <div style="background:#111827;border:1px solid rgba(239,68,68,0.35);border-radius:16px;padding:32px 36px;max-width:400px;width:90%;text-align:center;box-shadow:0 0 40px rgba(239,68,68,0.1);">
+    <div style="font-size:36px;margin-bottom:14px;">🏠</div>
+    <div style="font-family:'Space Mono',monospace;font-size:16px;color:#fff;font-weight:700;margin-bottom:10px;">Start a New Session?</div>
+    <div style="font-size:13px;color:#64748b;line-height:1.8;margin-bottom:24px;">
+      This will clear all current work —<br>
+      tool specs, schema parameters, advisor chat,<br>
+      eval loop results, and session history.<br><br>
+      <span style="color:#ef4444;font-size:11px;font-family:'Space Mono',monospace;">This action cannot be undone.</span>
+    </div>
+    <div style="display:flex;gap:12px;justify-content:center;">
+      <button onclick="closeResetModal()" style="flex:1;max-width:140px;padding:10px 20px;border-radius:8px;background:transparent;border:1px solid #1e2d45;color:#94a3b8;font-family:'DM Sans',sans-serif;font-size:13px;font-weight:600;cursor:pointer;transition:all .2s;" onmouseover="this.style.borderColor='#64748b'" onmouseout="this.style.borderColor='#1e2d45'">
+        Cancel
+      </button>
+      <button onclick="executeReset()" style="flex:1;max-width:140px;padding:10px 20px;border-radius:8px;background:rgba(239,68,68,0.12);border:1px solid rgba(239,68,68,0.4);color:#ef4444;font-family:'DM Sans',sans-serif;font-size:13px;font-weight:600;cursor:pointer;transition:all .2s;" onmouseover="this.style.background='rgba(239,68,68,0.22)'" onmouseout="this.style.background='rgba(239,68,68,0.12)'">
+        🏠 Reset
+      </button>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>

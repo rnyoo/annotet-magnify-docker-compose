@@ -1,0 +1,1753 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>Magnify – Enterprise Curated Repository v7</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#0f172a}
+  @keyframes mspin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+  @keyframes fadeIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+  @keyframes barGrow{from{width:0}to{width:var(--bar-w)}}
+  @keyframes dashFlow{from{stroke-dashoffset:20}to{stroke-dashoffset:0}}
+  @keyframes nodeGlow{0%,100%{filter:drop-shadow(0 0 4px rgba(99,102,241,0.6))}50%{filter:drop-shadow(0 0 10px rgba(99,102,241,0.9))}}
+  textarea,input{font-family:inherit}
+  ::-webkit-scrollbar{width:6px;height:6px}
+  ::-webkit-scrollbar-track{background:#f1f5f9}
+  ::-webkit-scrollbar-thumb{background:#cbd5e1;border-radius:3px}
+  .edit-field{border:1.5px solid transparent;border-radius:6px;padding:2px 5px;background:transparent;font-size:inherit;color:inherit;font-family:inherit;font-weight:inherit;width:100%;outline:none;resize:none;line-height:1.4}
+  .edit-field:hover{border-color:#c7d2fe;background:#f8faff}
+  .edit-field:focus{border-color:#6366f1;background:#fff;box-shadow:0 0 0 2px rgba(99,102,241,0.15)}
+  .item-card{position:relative}
+  .item-card:hover .del-btn{opacity:1}
+  .del-btn{opacity:0;position:absolute;top:6px;right:6px;background:#fff1f2;border:1px solid #fecdd3;color:#f43f5e;border-radius:6px;width:22px;height:22px;cursor:pointer;font-size:13px;display:flex;align-items:center;justify-content:center;transition:opacity .15s;line-height:1}
+  .add-row-btn{display:flex;align-items:center;gap:5px;padding:7px 13px;background:#f0fdf4;border:1.5px dashed #86efac;border-radius:10px;color:#16a34a;font-size:12px;font-weight:700;cursor:pointer;width:100%;justify-content:center;margin-top:6px;transition:background .15s}
+  .add-row-btn:hover{background:#dcfce7}
+  .edit-badge{display:inline-flex;align-items:center;gap:3px;background:#f1f5f9;border:1px solid #e2e8f0;border-radius:5px;padding:1px 7px;cursor:text}
+  .edit-badge input{border:none;background:transparent;outline:none;font-size:11px;font-weight:700;color:#4338ca;min-width:40px;max-width:120px}
+  .doc-chip{display:inline-flex;align-items:center;gap:5px;background:#f0fdf4;border:1px solid #86efac;border-radius:8px;padding:4px 9px;font-size:12px;color:#15803d;margin:3px}
+  .doc-chip button{background:none;border:none;cursor:pointer;color:#f43f5e;font-size:13px;line-height:1;padding:0}
+  .hf-chip{display:inline-flex;align-items:center;gap:5px;background:#fef3c7;border:1px solid #fde68a;border-radius:8px;padding:4px 9px;font-size:12px;color:#92400e;margin:3px}
+  .hf-chip button{background:none;border:none;cursor:pointer;color:#f43f5e;font-size:13px;line-height:1;padding:0}
+  .score-bar-fill{height:8px;border-radius:999px;transition:width 1.2s cubic-bezier(.4,0,.2,1)}
+  .scorecard-row{animation:fadeIn 0.4s ease both}
+  .dag-edge-animated{stroke-dasharray:6 4;animation:dashFlow 0.6s linear infinite}
+  .dag-node:hover{cursor:pointer}
+  .dag-node rect{transition:filter 0.2s}
+  .dag-node:hover rect{filter:brightness(1.15)}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const {useState,Fragment,useEffect,useRef,useCallback}=React;
+const MODEL="claude-sonnet-4-20250514";
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+
+// ── PDF.js worker setup ───────────────────────────────────────────────────────
+if(window.pdfjsLib){
+  window.pdfjsLib.GlobalWorkerOptions.workerSrc=
+    "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+}
+
+// ── PDF text extraction ───────────────────────────────────────────────────────
+const extractPDFText=async(arrayBuffer,maxChars=15000)=>{
+  if(!window.pdfjsLib) throw new Error("PDF.js not loaded");
+  const pdf=await window.pdfjsLib.getDocument({data:arrayBuffer}).promise;
+  const numPages=pdf.numPages;
+  let fullText=`[PDF — ${numPages} page${numPages!==1?"s":""}]\n\n`;
+  for(let p=1;p<=numPages;p++){
+    const page=await pdf.getPage(p);
+    const content=await page.getTextContent();
+    const pageText=content.items.map(i=>i.str).join(" ").replace(/\s+/g," ").trim();
+    if(pageText) fullText+=`--- Page ${p} ---\n${pageText}\n\n`;
+    if(fullText.length>maxChars) break;
+  }
+  return fullText.slice(0,maxChars)+(fullText.length>maxChars?"\n\n[… PDF truncated for context window]":"");
+};
+
+const readFileAsArrayBuffer=file=>new Promise((res,rej)=>{
+  const r=new FileReader();
+  r.onload=e=>res(e.target.result);
+  r.onerror=()=>rej(new Error("Read failed"));
+  r.readAsArrayBuffer(file);
+});
+
+const callClaude=async(sys,usr,key,retries=2)=>{
+  const h={"Content-Type":"application/json"};
+  if(key) h["x-api-key"]=key;
+  for(let a=0;a<=retries;a++){
+    try{
+      const res=await fetch("https://api.anthropic.com/v1/messages",{method:"POST",headers:h,body:JSON.stringify({model:MODEL,max_tokens:4000,system:sys,messages:[{role:"user",content:usr}]})});
+      if(res.status===429){if(a<retries){await sleep(2000*(a+1));continue;}throw new Error("Rate limit (429) – wait 30s and retry.");}
+      if(!res.ok) throw new Error(`API ${res.status}`);
+      const d=await res.json();
+      if(d.error) throw new Error(d.error.message);
+      return d.content?.map(b=>b.text||"").join("")||"";
+    }catch(e){if(a===retries)throw e;await sleep(1500);}
+  }
+};
+
+const xJ=t=>{
+  if(!t) return null;
+  let s=t.replace(/```json/gi,"").replace(/```/g,"").trim();
+  try{return JSON.parse(s);}catch{}
+  const a=s.indexOf("{"),b=s.lastIndexOf("}");
+  if(a!==-1&&b>a){try{return JSON.parse(s.slice(a,b+1));}catch{};try{return JSON.parse(s.slice(a,b+1).replace(/,\s*([\]}])/g,"$1"));}catch{}}
+  const c=s.indexOf("["),d=s.lastIndexOf("]");
+  if(c!==-1&&d>c){try{return JSON.parse(s.slice(c,d+1));}catch{}}
+  return null;
+};
+
+const safeParseAgents=(raw)=>{
+  const parsed=xJ(raw);
+  if(!parsed) return null;
+  if(Array.isArray(parsed.agents)&&parsed.orchestration) return parsed;
+  if(Array.isArray(parsed)) return {agents:parsed,orchestration:{pattern:"Sequential",description:"",flow:[]}};
+  const keys=Object.keys(parsed);
+  for(const k of keys){
+    if(Array.isArray(parsed[k])&&parsed[k][0]?.name&&parsed[k][0]?.role){
+      return {agents:parsed[k],orchestration:parsed.orchestration||{pattern:"Sequential",description:"",flow:[]}};
+    }
+  }
+  return null;
+};
+
+const localConf=(rounds,prev=0)=>{
+  let answered=0,total=0,freeBonus=0;
+  rounds.forEach(r=>{(r.questions||[]).forEach(q=>{total++;if((r.answers[q.id]||[]).length>0||(r.extras[q.id]||"").trim())answered++;});if((r.freeText||"").trim().length>20)freeBonus+=6;});
+  const base=total>0?Math.round((answered/total)*52):20;
+  return Math.max(Math.min(88,Math.max(32,base+Math.min(rounds.length*10,30)+freeBonus)),prev+5);
+};
+
+const buildFallback=domain=>{
+  const d=domain||"Domain";
+  return{entities:5,relationships:4,intents:5,ontologyClasses:5,agents:3,
+    entitiesDetail:[{name:d+" Record",type:"Core",description:"Primary record in "+d,attributes:["id","name","createdAt","status"]},{name:"User",type:"Actor",description:"End user interacting with the system",attributes:["userId","role","email"]},{name:"Event",type:"Transactional",description:"A key event or action",attributes:["eventId","timestamp","type"]},{name:"Configuration",type:"Reference",description:"System configuration",attributes:["key","value","scope"]},{name:"Report",type:"Output",description:"Generated output or report",attributes:["reportId","generatedAt","format"]}],
+    relationshipsDetail:[{from:"User",to:d+" Record",relation:"creates",cardinality:"1:N",description:"Users create records"},{from:d+" Record",to:"Event",relation:"triggers",cardinality:"1:N",description:"Records trigger events"},{from:"Event",to:"Report",relation:"contributes to",cardinality:"N:1",description:"Events feed reports"},{from:"Configuration",to:d+" Record",relation:"governs",cardinality:"1:N",description:"Config governs records"}],
+    intentsDetail:[{intent:"CreateRecord",category:"Data Management",subCategory:"Create",description:"Create a new record",exampleUtterances:["Add a new entry"],slots:["name","type"]},{intent:"SearchRecords",category:"Data Management",subCategory:"Read",description:"Search and filter records",exampleUtterances:["Find records matching..."],slots:["query","filters"]},{intent:"GenerateReport",category:"Analytics",subCategory:"Export",description:"Generate an analytics report",exampleUtterances:["Generate report"],slots:["dateRange","format"]},{intent:"UpdateStatus",category:"Workflow",subCategory:"Update",description:"Update record status",exampleUtterances:["Mark as complete"],slots:["recordId","newStatus"]},{intent:"GetHelp",category:"Support",subCategory:"General",description:"Request help",exampleUtterances:["How do I..."],slots:["topic"]}],
+    ontologyClassesDetail:[{class:"Entity",parent:"Thing",properties:["id","name","description"],description:"Base class for all entities"},{class:"Actor",parent:"Entity",properties:["role","permissions"],description:"Any human or system actor"},{class:"Record",parent:"Entity",properties:["status","createdAt","updatedAt"],description:"Persistent domain record"},{class:"Event",parent:"Thing",properties:["timestamp","type","payload"],description:"A domain event or action"},{class:"Output",parent:"Thing",properties:["format","generatedAt","content"],description:"Produced artifact or report"}],
+    agentsDetail:[{name:"IntentRouter",role:"NLU",llmNeeded:"Small/Fast LLM (classification)",tools:["EntityExtractor","IntentClassifier"],inputFrom:["UserInput"],outputTo:["TaskAgent"],description:"Routes user queries to the appropriate agent"},{name:"TaskAgent",role:"Orchestrator",llmNeeded:"Mid-size LLM (reasoning)",tools:["DataFetcher","Validator"],inputFrom:["IntentRouter"],outputTo:["ResponseAgent"],description:"Executes the identified task"},{name:"ResponseAgent",role:"Generation",llmNeeded:"Mid-size LLM (reasoning)",tools:["Formatter","Summarizer"],inputFrom:["TaskAgent"],outputTo:["User"],description:"Formats and delivers the final response"}],
+    raw:null};
+};
+
+const INDUSTRIES=[
+  {name:"Healthcare & Life Sciences",subs:["Hospital Operations","Pharma R&D","Medical Devices","Health Insurance","Genomics","Clinical Trials"]},
+  {name:"Financial Services",subs:["Retail Banking","Investment Management","Insurance","Fintech","Risk & Compliance","Wealth Management"]},
+  {name:"Retail & E-Commerce",subs:["Fashion & Apparel","Grocery & FMCG","Lens Catalog","Luxury Goods","Direct-to-Consumer","Supply Chain"]},
+  {name:"Manufacturing",subs:["Automotive","Aerospace","Industrial Equipment","Semiconductors","Consumer Electronics","Chemicals"]},
+  {name:"Energy & Utilities",subs:["Oil & Gas","Renewables","Power Grid","Water Management","Mining","Carbon Markets"]},
+  {name:"Telecommunications",subs:["Mobile Networks","Broadband","IoT Platforms","Satellite","Network Operations","Customer Experience"]},
+  {name:"Legal & Compliance",subs:["Contract Management","Regulatory Affairs","Litigation Support","IP Management","Privacy & Data","Corporate Governance"]},
+  {name:"Education & Research",subs:["K-12","Higher Education","Corporate Training","EdTech","Research Institutions","Certification Bodies"]},
+  {name:"Technology",subs:["Software Applications","System Integration","Security - Infrastructure","Security - Application","Application Quality & Testing","Cloud & DevOps","Data & Analytics Platforms","AI & ML Engineering","Enterprise Architecture","API & Middleware"]},
+  {name:"Custom / Other",subs:[]},
+];
+
+const TABS=[{id:"context",lbl:"📋 Problem & Clarifications"},{id:"entities",lbl:"Entities & Relations"},{id:"intents",lbl:"Intent Taxonomy"},{id:"ontology",lbl:"Ontology"},{id:"training",lbl:"Training Data"},{id:"agents",lbl:"Agent Orchestration"},{id:"dag",lbl:"🕸️ Agent DAG"},{id:"orgalign",lbl:"🏛️ Org Alignment"},{id:"scorecard",lbl:"📊 Quality Scorecard"}];
+
+const INIT={step:0,loading:false,loadingMsg:"",apiKey:"",llm:"Claude",industry:"",subIndustry:"",subIndustries:[],customIndustry:"",customSubIndustry:"",customDesc:"",domainContext:"",problems:[""],docs:[],hfDatasets:[],hfLoading:false,clarRounds:[],currentAnswers:{},currentExtras:{},currentFreeText:"",roundLoading:false,confidence:0,previewData:null,previewLoading:false,popup:null,checklist:null,checklistLoading:false,showChecklist:false,results:null,activeTab:"context",showGuide:false,showSetup:false,showGliner:false,showKnowledge:false,errorMsg:"",exportFormat:"csv"};
+
+const cStyle=v=>v>=85?{bar:"#22c55e",text:"#15803d",bg:"#f0fdf4",border:"#bbf7d0"}:v>=72?{bar:"#6366f1",text:"#4338ca",bg:"#eef2ff",border:"#c7d2fe"}:v>=55?{bar:"#f59e0b",text:"#b45309",bg:"#fffbeb",border:"#fde68a"}:{bar:"#f43f5e",text:"#be123c",bg:"#fff1f2",border:"#fecdd3"};
+const cLabel=v=>v>=85?"High Confidence – Ready for Full Analysis":v>=72?"Good – More rounds will improve output":v>=55?"Moderate – Recommend 1 more round":"Building context – answer more questions";
+const BC={indigo:{bg:"#e0e7ff",fg:"#4338ca"},green:{bg:"#dcfce7",fg:"#15803d"},amber:{bg:"#fef3c7",fg:"#b45309"},rose:{bg:"#ffe4e6",fg:"#be123c"},sky:{bg:"#e0f2fe",fg:"#0369a1"},slate:{bg:"#f1f5f9",fg:"#475569"},violet:{bg:"#f5f3ff",fg:"#6d28d9"},emerald:{bg:"#d1fae5",fg:"#065f46"},purple:{bg:"#faf5ff",fg:"#7e22ce"},teal:{bg:"#f0fdfa",fg:"#0f766e"}};
+const bSt={primary:{background:"#4f46e5",color:"#fff",border:"none"},success:{background:"#16a34a",color:"#fff",border:"none"},secondary:{background:"#fff",color:"#475569",border:"1.5px solid #e2e8f0"},amber:{background:"#fffbeb",color:"#b45309",border:"1.5px solid #fde68a"},home:{background:"rgba(255,255,255,0.13)",color:"#fff",border:"none"},ghost:{background:"rgba(255,255,255,0.08)",color:"#a5b4fc",border:"1px solid rgba(255,255,255,0.15)"},emerald:{background:"#064e3b",color:"#6ee7b7",border:"none"},knowledge:{background:"#312e81",color:"#a5b4fc",border:"1px solid rgba(165,180,252,0.3)"},htmlExport:{background:"#0c4a6e",color:"#7dd3fc",border:"1px solid rgba(125,211,252,0.3)"},dag:{background:"#1e1b4b",color:"#c4b5fd",border:"1px solid rgba(196,181,253,0.3)"}};
+const tagSt=on=>({borderRadius:9,padding:"5px 11px",fontSize:12,fontWeight:600,cursor:"pointer",margin:2,border:`2px solid ${on?"#6366f1":"#e2e8f0"}`,background:on?"#eef2ff":"#fff",color:on?"#4338ca":"#475569"});
+const ec={border:"1px solid #f1f5f9",borderRadius:12,padding:"9px 13px",background:"#f8fafc",marginBottom:8};
+
+const Bdg=({children,c="indigo"})=>{const{bg,fg}=BC[c]||BC.indigo;return <span style={{background:bg,color:fg,borderRadius:999,padding:"2px 8px",fontSize:11,fontWeight:700,display:"inline-block",whiteSpace:"nowrap"}}>{children}</span>;};
+const Spin=({size=16})=><span style={{display:"inline-block",width:size,height:size,border:"2.5px solid currentColor",borderTopColor:"transparent",borderRadius:"50%",animation:"mspin 0.8s linear infinite"}}/>;
+const Btn=({children,onClick,disabled,v="primary",style={}})=>(<button onClick={onClick} disabled={disabled} style={{...bSt[v],borderRadius:12,padding:"8px 16px",fontSize:13,fontWeight:600,cursor:disabled?"not-allowed":"pointer",opacity:disabled?0.42:1,display:"inline-flex",alignItems:"center",gap:6,...style}}>{children}</button>);
+const Card=({children,style={}})=><div style={{background:"#fff",borderRadius:18,boxShadow:"0 2px 16px rgba(0,0,0,0.08)",border:"1px solid #f1f5f9",padding:22,marginBottom:14,...style}}>{children}</div>;
+const TA=({label,value,onChange,placeholder,rows=3})=>(<div style={{marginBottom:11}}>{label&&<div style={{fontSize:11,fontWeight:700,color:"#64748b",textTransform:"uppercase",letterSpacing:.8,marginBottom:4}}>{label}</div>}<textarea value={value} onChange={e=>onChange(e.target.value)} placeholder={placeholder} rows={rows} style={{width:"100%",border:"1.5px solid #e2e8f0",borderRadius:10,padding:"8px 11px",fontSize:13,resize:"none",boxSizing:"border-box",outline:"none"}}/></div>);
+const INP=({label,value,onChange,placeholder})=>(<div style={{marginBottom:11}}>{label&&<div style={{fontSize:11,fontWeight:700,color:"#64748b",textTransform:"uppercase",letterSpacing:.8,marginBottom:4}}>{label}</div>}<input type="text" value={value} onChange={e=>onChange(e.target.value)} placeholder={placeholder} style={{width:"100%",border:"1.5px solid #e2e8f0",borderRadius:10,padding:"8px 11px",fontSize:13,boxSizing:"border-box",outline:"none"}}/></div>);
+
+const EF=({value,onChange,multiline,style={}})=>{
+  if(multiline) return <textarea className="edit-field" value={value||""} onChange={e=>onChange(e.target.value)} rows={2} style={{display:"block",...style}}/>;
+  return <input className="edit-field" value={value||""} onChange={e=>onChange(e.target.value)} style={style}/>;
+};
+const EditTagList=({items,onChange,color="indigo"})=>{
+  const{bg,fg}=BC[color]||BC.indigo;
+  const[editing,setEditing]=useState(false);
+  const val=(items||[]).join(", ");
+  if(editing) return <input autoFocus className="edit-field" defaultValue={val} onBlur={e=>{onChange(e.target.value.split(",").map(x=>x.trim()).filter(Boolean));setEditing(false);}} style={{fontSize:11,minWidth:120}}/>;
+  return <span onClick={()=>setEditing(true)} style={{cursor:"text",display:"inline-flex",flexWrap:"wrap",gap:3,alignItems:"center"}}>
+    {(items||[]).map((t,i)=><span key={i} style={{background:bg,color:fg,borderRadius:999,padding:"2px 8px",fontSize:11,fontWeight:700}}>{t}</span>)}
+    <span style={{fontSize:10,color:"#cbd5e1",marginLeft:2}}>✏️</span>
+  </span>;
+};
+
+const readFileAsText=file=>new Promise((res,rej)=>{const r=new FileReader();r.onload=e=>res(e.target.result);r.onerror=()=>rej(new Error("Read failed"));r.readAsText(file);});
+const readFileAsBase64=file=>new Promise((res,rej)=>{const r=new FileReader();r.onload=e=>res(e.target.result.split(",")[1]);r.onerror=()=>rej(new Error("Read failed"));r.readAsDataURL(file);});
+
+const parseCSVToText=(csvContent,maxRows=50)=>{
+  try{
+    const result=Papa.parse(csvContent,{header:true,skipEmptyLines:true,preview:maxRows});
+    const headers=result.meta.fields||[];
+    const rows=result.data||[];
+    let text=`CSV Headers: ${headers.join(", ")}\n\nSample rows (first ${Math.min(rows.length,maxRows)}):\n`;
+    rows.slice(0,maxRows).forEach((row,i)=>{text+=`Row ${i+1}: ${headers.map(h=>`${h}=${row[h]||""}`).join(", ")}\n`;});
+    return text;
+  }catch(e){return csvContent.slice(0,3000);}
+};
+
+const getDocIcon=type=>{
+  if(type==="pdf") return "📕";
+  if(type==="csv") return "📊";
+  if(type==="image") return "🖼️";
+  if(type==="hf") return "🤗";
+  return "📄";
+};
+
+// ── PDF extraction status badge ───────────────────────────────────────────────
+const PDFBadge=({doc})=>{
+  if(doc.type!=="pdf") return null;
+  if(doc.pdfExtracting) return <span style={{fontSize:10,color:"#6366f1",display:"inline-flex",alignItems:"center",gap:3}}><Spin size={9}/> extracting…</span>;
+  if(doc.pdfError) return <span style={{fontSize:10,color:"#f43f5e"}} title={doc.pdfError}>⚠️ extract failed</span>;
+  if(doc.pdfPages) return <span style={{fontSize:10,color:"#15803d",background:"#dcfce7",borderRadius:4,padding:"1px 5px"}}>{doc.pdfPages}p · {Math.round(doc.text.length/1000)}k chars</span>;
+  return null;
+};
+
+const fetchHFDataset=async(datasetId,split="train",maxRows=50)=>{
+  const url=`https://datasets-server.huggingface.co/rows?dataset=${encodeURIComponent(datasetId)}&config=default&split=${split}&offset=0&length=${maxRows}`;
+  const res=await fetch(url);
+  if(!res.ok){
+    const url2=`https://datasets-server.huggingface.co/first-rows?dataset=${encodeURIComponent(datasetId)}&config=default&split=${split}`;
+    const res2=await fetch(url2);
+    if(!res2.ok) throw new Error(`HF API returned ${res.status}. Check dataset ID and ensure it's public.`);
+    const d2=await res2.json();
+    const rows=d2.rows||[];
+    const cols=d2.features?Object.keys(d2.features):[];
+    let text=`Hugging Face Dataset: ${datasetId}\nSplit: ${split}\nColumns: ${cols.join(", ")}\n\nSample rows:\n`;
+    rows.slice(0,maxRows).forEach((r,i)=>{const rowObj=r.row||r;text+=`Row ${i+1}: ${JSON.stringify(rowObj).slice(0,300)}\n`;});
+    return{text,name:datasetId,rows:rows.length,cols};
+  }
+  const d=await res.json();
+  const rows=d.rows||[];
+  const features=d.features||[];
+  const cols=features.map(f=>f.name);
+  let text=`Hugging Face Dataset: ${datasetId}\nSplit: ${split}\nColumns: ${cols.join(", ")}\n\nSample rows (${rows.length}):\n`;
+  rows.slice(0,maxRows).forEach((r,i)=>{const rowObj=r.row||r;text+=`Row ${i+1}: ${JSON.stringify(rowObj).slice(0,300)}\n`;});
+  return{text,name:datasetId,rows:rows.length,cols};
+};
+
+const toYAML=(obj,indent=0)=>{const pad="  ".repeat(indent);if(obj===null||obj===undefined)return"null";if(typeof obj==="boolean")return obj.toString();if(typeof obj==="number")return obj.toString();if(typeof obj==="string"){if(obj.includes("\n")||obj.includes(":")||obj.includes("#")||obj.includes("'")||obj.includes('"')||obj.startsWith("-")||obj.startsWith(" ")||obj==="")return`"${obj.replace(/\\/g,"\\\\").replace(/"/g,'\\"')}"`;return obj;}if(Array.isArray(obj)){if(obj.length===0)return"[]";return obj.map(item=>{const v=toYAML(item,indent+1);if(typeof item==="object"&&item!==null&&!Array.isArray(item))return`\n${pad}- ${v.trimStart()}`;return`\n${pad}- ${v}`;}).join("");}if(typeof obj==="object"){const keys=Object.keys(obj);if(keys.length===0)return"{}";return keys.map(k=>{const v=obj[k];const vy=toYAML(v,indent+1);if(typeof v==="object"&&v!==null&&Object.keys(v).length>0&&!Array.isArray(v))return`\n${pad}${k}:${vy}`;if(Array.isArray(v)&&v.length>0)return`\n${pad}${k}:${vy}`;return`\n${pad}${k}: ${vy}`;}).join("");}return String(obj);};
+
+const toGlinerLabel=name=>name.trim().toUpperCase().replace(/[^A-Z0-9_]/g,"_").replace(/__+/g,"_").replace(/^_|_$/g,"");
+const findSpan=(text,mention)=>{if(!mention||!text) return null;const idx=text.toLowerCase().indexOf(mention.toLowerCase());if(idx===-1) return null;return{start:idx,end:idx+mention.length};};
+const buildGlinerExport=(results,eI,eS)=>{
+  const rawEntities=results.entities?.entities||[];
+  const rawOntology=results.ontology?.ontology?.classes||[];
+  const typeSet=new Set();
+  rawEntities.forEach(e=>{if(e.type) typeSet.add(toGlinerLabel(e.type));});
+  rawOntology.forEach(c=>{if(c.class) typeSet.add(toGlinerLabel(c.class||""));});
+  rawEntities.forEach(e=>{if(e.name) typeSet.add(toGlinerLabel(e.name));});
+  const entityLabels=[...typeSet].filter(l=>l.length>1).sort();
+  const trainingData=results.training?.trainingData||[];
+  const jsonlLines=trainingData.map(t=>{
+    const text=t.text||"";
+    const ner=(t.entities||[]).map(e=>{const span=findSpan(text,e.text);if(!span) return null;return[span.start,span.end,toGlinerLabel(e.type||"ENTITY")];}).filter(Boolean);
+    return JSON.stringify({tokenized_text:text,ner});
+  });
+  const intents=results.intents?.intents||[];
+  intents.forEach(intent=>{(intent.exampleUtterances||[]).forEach(utt=>{if(utt&&utt.trim()) jsonlLines.push(JSON.stringify({tokenized_text:utt.trim(),ner:[]}));});});
+  const schema={domain:eI,sub_domain:eS,gliner_version:"2.x",generated_by:"Magnify Enterprise Curated Repository v7.4",generated_at:new Date().toISOString(),entity_labels:entityLabels,label_descriptions:Object.fromEntries(rawEntities.map(e=>[toGlinerLabel(e.type||e.name||""),e.description||""]).filter(([k])=>k.length>1)),inference_config:{threshold:0.5,flat_ner:true,multi_label:false,batch_size:12,note:"Pass entity_labels list as the 'labels' argument to GLiNER.predict_entities()"},training_notes:{seed_examples:trainingData.length,negative_examples:intents.reduce((n,i)=>n+(i.exampleUtterances||[]).length,0),recommendation:"Expand to 200-500 annotated examples per entity type before fine-tuning.",fine_tune_command:"python train.py --config configs/config.yaml --train_data magnify-gliner-train.jsonl",span_format:"[start_char, end_char, entity_label]"}};
+  const readme=["# GLiNER v2 Export — Magnify v7.4",`# Domain: ${eI} / ${eS}`,`# Generated: ${new Date().toLocaleString()}`,"","## Entity Labels",entityLabels.map((l,i)=>`  ${i+1}. ${l}`).join("\n"),"","## Quick Start — Inference","  from gliner import GLiNER",`  model = GLiNER.from_pretrained("urchade/gliner_medium-v2.1")`,`  labels = ${JSON.stringify(entityLabels.slice(0,8))}`,`  entities = model.predict_entities(text, labels, threshold=0.5)`].join("\n");
+  return{schema,jsonlLines,readme,entityLabels,trainingCount:jsonlLines.length};
+};
+const downloadGliner=(results,eI,eS)=>{
+  const{schema,jsonlLines,readme}=buildGlinerExport(results,eI,eS);
+  safeDownload(JSON.stringify(schema,null,2),"magnify-gliner-schema.json","application/json");
+  setTimeout(()=>safeDownload(jsonlLines.join("\n"),"magnify-gliner-train.jsonl","application/jsonl"),300);
+  setTimeout(()=>safeDownload(readme,"magnify-gliner-readme.txt","text/plain"),600);
+};
+
+const buildKnowledgePackage=(results,eI,eS,confidence,numRounds)=>{
+  const ts=new Date().toISOString();
+  const meta={domain:eI,sub_domain:eS,confidence,rounds:numRounds,exported_at:ts,generated_by:"Magnify Enterprise Curated Repository v7.4"};
+  const intents=results.intents?.intents||[];
+  const intentsByCategory={};
+  intents.forEach(i=>{if(!intentsByCategory[i.category]) intentsByCategory[i.category]={};if(!intentsByCategory[i.category][i.subCategory||"General"]) intentsByCategory[i.category][i.subCategory||"General"]=[];intentsByCategory[i.category][i.subCategory||"General"].push({intent:i.intent,description:i.description,example_utterances:i.exampleUtterances||[],slots:i.slots||[]});});
+  const intentYamlObj={meta,intent_taxonomy:intentsByCategory};
+  const intentYaml=`# Magnify v7.4 — Intent Taxonomy\n# Domain: ${eI} / ${eS}\n# Generated: ${new Date().toLocaleString()}\n\n${toYAML(intentYamlObj).trim()}`;
+  const onto=results.ontology?.ontology||{};
+  const ontologyYamlObj={meta,domain_ontology:{domain:onto.domain||eI,classes:(onto.classes||[]).map(c=>({class:c.class,parent:c.parent||"Thing",properties:c.properties||[],description:c.description||""})),axioms:onto.axioms||[]}};
+  const ontologyYaml=`# Magnify v7.4 — Domain Ontology\n# Domain: ${eI} / ${eS}\n# Generated: ${new Date().toLocaleString()}\n\n${toYAML(ontologyYamlObj).trim()}`;
+  const entities=results.entities?.entities||[];
+  const relationships=results.entities?.relationships||[];
+  const relationshipsJson={meta,entity_model:{entities:entities.map(e=>({name:e.name,type:e.type,description:e.description,attributes:e.attributes||[]})),relationships:relationships.map(r=>({from:r.from,to:r.to,relation:r.relation,cardinality:r.cardinality,description:r.description||""}))}};
+  const ag=results.agents||{};
+  const agentYamlObj={meta,agent_orchestration:{pattern:ag.orchestration?.pattern||"Sequential",description:ag.orchestration?.description||"",flow:ag.orchestration?.flow||[],agents:(ag.agents||[]).map(a=>({name:a.name,role:a.role,llm:a.llmNeeded,tools:a.tools||[],input_from:a.inputFrom||[],output_to:a.outputTo||[],description:a.description||""}))}};
+  const agentYaml=`# Magnify v7.4 — Agent Orchestration\n# Domain: ${eI} / ${eS}\n# Generated: ${new Date().toLocaleString()}\n\n${toYAML(agentYamlObj).trim()}`;
+  const dag=results.agentDAG||{};
+  const dagYamlObj={meta,agent_dag:{nodes:(dag.nodes||[]),edges:(dag.edges||[]),execution_levels:(dag.executionLevels||[]),critical_path:(dag.criticalPath||[]),notes:dag.notes||""}};
+  const dagYaml=`# Magnify v7.4 — Agent DAG (Directed Acyclic Graph)\n# Domain: ${eI} / ${eS}\n# Generated: ${new Date().toLocaleString()}\n\n${toYAML(dagYamlObj).trim()}`;
+  const manifest={meta,files:["magnify-intent-taxonomy.yaml","magnify-domain-ontology.yaml","magnify-entity-relationships.json","magnify-agent-orchestration.yaml","magnify-agent-dag.yaml","magnify-gliner-schema.json","magnify-gliner-train.jsonl","magnify-gliner-readme.txt"],description:"Magnify v7.4 Knowledge Package — complete structured domain knowledge including Agent DAG and PDF-extracted context."};
+  return{intentYaml,ontologyYaml,relationshipsJson,agentYaml,dagYaml,manifest};
+};
+const downloadKnowledgePackage=(results,eI,eS,confidence,numRounds)=>{
+  const{intentYaml,ontologyYaml,relationshipsJson,agentYaml,dagYaml,manifest}=buildKnowledgePackage(results,eI,eS,confidence,numRounds);
+  const dl=(content,filename,mime,delay)=>setTimeout(()=>safeDownload(content,filename,mime),delay);
+  dl(intentYaml,"magnify-intent-taxonomy.yaml","text/yaml",0);
+  dl(ontologyYaml,"magnify-domain-ontology.yaml","text/yaml",300);
+  dl(JSON.stringify(relationshipsJson,null,2),"magnify-entity-relationships.json","application/json",600);
+  dl(agentYaml,"magnify-agent-orchestration.yaml","text/yaml",900);
+  dl(dagYaml,"magnify-agent-dag.yaml","text/yaml",1200);
+  dl(JSON.stringify(manifest,null,2),"magnify-knowledge-manifest.json","application/json",1500);
+  setTimeout(()=>downloadGliner(results,eI,eS),1800);
+};
+
+const safeDownload=(content,filename,mime)=>{
+  const isStr=typeof content==="string";
+  const str=isStr?content:JSON.stringify(content,null,2);
+  const b64=btoa(unescape(encodeURIComponent(str)));
+  const a=document.createElement("a");
+  a.href=`data:${mime};base64,${b64}`;
+  a.download=filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+};
+
+const buildExportPayload=(results,eI,eS,confidence,numRounds)=>({meta:{domain:eI,subDomain:eS,confidence,rounds:numRounds,exportedAt:new Date().toISOString(),version:"v7.4"},entities:results.entities?.entities||[],relationships:results.entities?.relationships||[],intents:results.intents?.intents||[],ontology:results.ontology?.ontology||{},trainingData:results.training?.trainingData||[],agents:results.agents?.agents||[],orchestration:results.agents?.orchestration||{},agentDAG:results.agentDAG||{},orgAlignment:results.orgAlignment||{},qualityScorecard:results.qualityScorecard||{}});
+
+const exportContextFile=(eI,eS,problems,domainContext,docs,hfDatasets,confidence,numRounds)=>{
+  const ts=new Date().toLocaleString();
+  const lines=["═══════════════════════════════════════════════════════════","  MAGNIFY v7.4 – ANALYSIS CONTEXT RECORD","═══════════════════════════════════════════════════════════","",`Generated:      ${ts}`,`Industry:       ${eI}`,`Sub-Industry:   ${eS}`,`Confidence:     ${confidence}%`,`Rounds:         ${numRounds}`,"","───────────────────────────────────────────────────────────","  PROBLEM STATEMENTS","───────────────────────────────────────────────────────────","",...problems.filter(Boolean).map((p,i)=>`${i+1}. ${p}\n`),""];
+  if(domainContext&&domainContext.trim()){lines.push("───────────────────────────────────────────────────────────");lines.push("  DOMAIN CONTEXT");lines.push("───────────────────────────────────────────────────────────");lines.push("");lines.push(domainContext);lines.push("");}
+  if(docs&&docs.length>0){lines.push("  UPLOADED DOCUMENTS");docs.forEach((d,i)=>{const label=d.type==="pdf"&&d.pdfPages?`PDF (${d.pdfPages} pages, ${Math.round(d.text.length/1000)}k chars extracted)`:d.type||"txt";lines.push(`Document ${i+1}: ${d.name} (${label}, ${d.size} chars)`);lines.push(d.text.slice(0,500)+(d.text.length>500?"\n... [truncated]":""));lines.push("");});}
+  if(hfDatasets&&hfDatasets.length>0){lines.push("  HUGGING FACE DATASETS");hfDatasets.forEach((d,i)=>{lines.push(`HF Dataset ${i+1}: ${d.name} (${d.rows} rows, cols: ${(d.cols||[]).join(", ")})`);});}
+  lines.push("═══════════════════════════════════════════════════════════");
+  safeDownload(lines.join("\n"),`magnify-context-${eI.toLowerCase().replace(/\s+/g,"-")}.txt`,"text/plain");
+};
+
+const doExport=(results,eI,eS,confidence,numRounds,format,problems,domainContext,docs,hfDatasets)=>{
+  if(!results) return null;
+  exportContextFile(eI,eS,problems,domainContext,docs,hfDatasets,confidence,numRounds);
+  const payload=buildExportPayload(results,eI,eS,confidence,numRounds);
+  if(format==="json"){safeDownload(JSON.stringify(payload,null,2),`magnify-${eI.toLowerCase().replace(/\s+/g,"-")}.json`,"application/json");return"ok";}
+  if(format==="yaml"){safeDownload(`# Magnify v7.4 Export\n# Domain: ${eI} / ${eS}\n# Confidence: ${confidence}%\n${toYAML(payload)}`,`magnify-${eI.toLowerCase().replace(/\s+/g,"-")}.yaml`,"text/yaml");return"ok";}
+  const esc=v=>`"${String(v||"").replace(/"/g,'""')}"`;
+  const sheet=(headers,rows)=>[headers.join(","),...rows.map(r=>headers.map(k=>esc(r[k]||"")).join(","))].join("\n");
+  const sheets={};
+  if(payload.entities?.length) sheets["Entities"]=sheet(["name","type","description","attributes"],payload.entities.map(e=>({...e,attributes:(e.attributes||[]).join("; ")})));
+  if(payload.relationships?.length) sheets["Relationships"]=sheet(["from","to","relation","cardinality","description"],payload.relationships);
+  if(payload.intents?.length) sheets["Intents"]=sheet(["intent","category","subCategory","description","exampleUtterances","slots"],payload.intents.map(i=>({...i,exampleUtterances:(i.exampleUtterances||[]).join("; "),slots:(i.slots||[]).join("; ")})));
+  if(payload.ontology?.classes?.length) sheets["Ontology"]=sheet(["class","parent","properties","description"],payload.ontology.classes.map(c=>({...c,properties:(c.properties||[]).join("; ")})));
+  if(payload.trainingData?.length) sheets["TrainingData"]=sheet(["text","intent","entities","label","confidence","notes"],payload.trainingData.map(t=>({...t,entities:JSON.stringify(t.entities||[])})));
+  if(payload.agents?.length) sheets["Agents"]=sheet(["name","role","inputFrom","outputTo","llmNeeded","tools","description"],payload.agents.map(a=>({...a,inputFrom:(a.inputFrom||[]).join("; "),outputTo:(a.outputTo||[]).join("; "),tools:(a.tools||[]).join("; ")})));
+  const dag=payload.agentDAG;
+  if(dag&&(dag.nodes?.length||dag.edges?.length)){
+    if(dag.nodes?.length) sheets["DAG_Nodes"]=sheet(["id","label","role","llm","executionLevel","isCriticalPath","description"],dag.nodes.map(n=>({...n,isCriticalPath:String(n.isCriticalPath||false)})));
+    if(dag.edges?.length) sheets["DAG_Edges"]=sheet(["from","to","label","type","dataFlow"],dag.edges);
+  }
+  const oa=payload.orgAlignment;
+  if(oa&&(oa.executiveSummary||oa.changes?.length)){
+    const oaRows=[];
+    if(oa.executiveSummary) oaRows.push({area:"Executive Summary",priority:"",timeframe:"",description:oa.executiveSummary,rationale:"",successMetrics:""});
+    (oa.changes||[]).forEach(c=>oaRows.push({area:c.area||"",priority:c.priority||"",timeframe:c.timeframe||"",description:c.description||"",rationale:c.rationale||"",successMetrics:(c.successMetrics||[]).join("; ")}));
+    sheets["OrgAlignment"]=sheet(["area","priority","timeframe","description","rationale","successMetrics"],oaRows);
+  }
+  const sc=payload.qualityScorecard;
+  if(sc&&sc.dimensions?.length){
+    sheets["QualityScorecard"]=sheet(["dimension","score","maxScore","grade","rationale","recommendations"],sc.dimensions.map(d=>({...d,recommendations:(d.recommendations||[]).join("; ")})));
+  }
+  const esc2=s=>s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+  const body=Object.entries(sheets).map(([name,csv])=>`<h3 style="font-family:sans-serif;color:#4338ca;margin:28px 0 8px">${name}</h3><pre style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px;font-size:11px;overflow-x:auto;line-height:1.5">${esc2(csv)}</pre>`).join("");
+  const html=`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Magnify v7.4 Export – ${eI}</title></head><body style="margin:0;padding:24px;background:#f8fafc;font-family:sans-serif"><div style="background:#4f46e5;color:#fff;padding:14px 20px;border-radius:12px;margin-bottom:24px"><strong style="font-size:16px">🧠 Magnify v7.4 Export</strong><div style="font-size:12px;opacity:.8;margin-top:3px">${eI} / ${eS} · ${confidence}% confidence · ${numRounds} round${numRounds!==1?"s":""}</div></div>${body}</body></html>`;
+  safeDownload(html,`magnify-${eI.toLowerCase().replace(/\s+/g,"-")}-csv.html`,"text/html");
+  return"ok";
+};
+
+const GRADE_COLOR={A:{bg:"#dcfce7",fg:"#15803d",border:"#86efac"},B:{bg:"#e0e7ff",fg:"#4338ca",border:"#a5b4fc"},C:{bg:"#fef3c7",fg:"#b45309",border:"#fde68a"},D:{bg:"#ffe4e6",fg:"#be123c",border:"#fecdd3"},F:{bg:"#fee2e2",fg:"#991b1b",border:"#fca5a5"}};
+const scoreToGrade=s=>s>=90?"A":s>=75?"B":s>=60?"C":s>=45?"D":"F";
+const overallGradeLabel=g=>({A:"Excellent",B:"Good",C:"Acceptable",D:"Needs Work",F:"Insufficient"}[g]||"");
+
+const NODE_COLORS={
+  NLU:     {fill:"#312e81",stroke:"#6366f1",text:"#e0e7ff"},
+  Router:  {fill:"#1e3a5f",stroke:"#3b82f6",text:"#dbeafe"},
+  Orchestrator:{fill:"#3b0764",stroke:"#a855f7",text:"#f3e8ff"},
+  Generation:{fill:"#064e3b",stroke:"#10b981",text:"#d1fae5"},
+  Retrieval:{fill:"#1c1917",stroke:"#f59e0b",text:"#fef3c7"},
+  Validation:{fill:"#1e1b4b",stroke:"#818cf8",text:"#e0e7ff"},
+  Integration:{fill:"#0c4a6e",stroke:"#38bdf8",text:"#e0f2fe"},
+  Output:  {fill:"#14532d",stroke:"#22c55e",text:"#dcfce7"},
+  Default: {fill:"#1e293b",stroke:"#64748b",text:"#f1f5f9"},
+};
+const getNodeColor=role=>{
+  if(!role) return NODE_COLORS.Default;
+  const r=role.toLowerCase();
+  if(r.includes("nlu")||r.includes("intent")||r.includes("understand")) return NODE_COLORS.NLU;
+  if(r.includes("rout")||r.includes("dispatch")) return NODE_COLORS.Router;
+  if(r.includes("orchestrat")||r.includes("coordinat")||r.includes("manag")) return NODE_COLORS.Orchestrator;
+  if(r.includes("generat")||r.includes("synth")||r.includes("respons")||r.includes("writ")) return NODE_COLORS.Generation;
+  if(r.includes("retriev")||r.includes("search")||r.includes("fetch")||r.includes("query")) return NODE_COLORS.Retrieval;
+  if(r.includes("valid")||r.includes("check")||r.includes("guardrail")||r.includes("audit")) return NODE_COLORS.Validation;
+  if(r.includes("integrat")||r.includes("api")||r.includes("connect")||r.includes("extern")) return NODE_COLORS.Integration;
+  if(r.includes("output")||r.includes("format")||r.includes("deliver")||r.includes("notif")) return NODE_COLORS.Output;
+  return NODE_COLORS.Default;
+};
+
+const layoutDAG=(nodes,edges)=>{
+  if(!nodes||nodes.length===0) return{positioned:[],svgW:400,svgH:200};
+  const nameToNode={};
+  nodes.forEach(n=>{nameToNode[n.id||n.label||n.name]=n;});
+  const nodeIds=nodes.map(n=>n.id||n.label||n.name);
+  const inEdges={};nodeIds.forEach(id=>{inEdges[id]=[];});
+  const outEdges={};nodeIds.forEach(id=>{outEdges[id]=[];});
+  edges.forEach(e=>{
+    const f=e.from||e.source;const t=e.to||e.target;
+    if(inEdges[t]!==undefined) inEdges[t].push(f);
+    if(outEdges[f]!==undefined) outEdges[f].push(t);
+  });
+  const level={};
+  const visited=new Set();
+  const dfs=id=>{if(visited.has(id)) return level[id]||0;visited.add(id);if(inEdges[id].length===0){level[id]=0;return 0;}const maxPrev=Math.max(...inEdges[id].map(p=>dfs(p)));level[id]=maxPrev+1;return level[id];};
+  nodeIds.forEach(id=>dfs(id));
+  const byLevel={};
+  nodeIds.forEach(id=>{const l=level[id]||0;if(!byLevel[l]) byLevel[l]=[];byLevel[l].push(id);});
+  const maxLevel=Math.max(...Object.keys(byLevel).map(Number));
+  const NODE_W=160,NODE_H=64,PAD_X=40,PAD_Y=60,MARGIN_X=30,MARGIN_Y=40;
+  const positioned=[];
+  for(let l=0;l<=maxLevel;l++){
+    const levelNodes=byLevel[l]||[];
+    const totalH=levelNodes.length*NODE_H+(levelNodes.length-1)*PAD_Y;
+    levelNodes.forEach((id,i)=>{
+      const nd=nameToNode[id]||{id,label:id,role:"Default"};
+      positioned.push({...nd,id,x:MARGIN_X+l*(NODE_W+PAD_X),y:MARGIN_Y+i*(NODE_H+PAD_Y)-totalH/2+300,w:NODE_W,h:NODE_H});
+    });
+  }
+  const minY=Math.min(...positioned.map(n=>n.y));
+  if(minY<MARGIN_Y) positioned.forEach(n=>{n.y+=MARGIN_Y-minY;});
+  const maxX=Math.max(...positioned.map(n=>n.x+n.w));
+  const maxY=Math.max(...positioned.map(n=>n.y+n.h));
+  return{positioned,svgW:maxX+MARGIN_X,svgH:maxY+MARGIN_Y};
+};
+
+const DAGViewer=({dagData,agents})=>{
+  const[selected,setSelected]=useState(null);
+  const[animEdges,setAnimEdges]=useState(false);
+  const[zoom,setZoom]=useState(1);
+  const svgRef=useRef(null);
+  useEffect(()=>{const t=setTimeout(()=>setAnimEdges(true),600);return()=>clearTimeout(t);},[]);
+
+  if(!dagData||!dagData.nodes||dagData.nodes.length===0){
+    return(
+      <div style={{textAlign:"center",padding:50,color:"#94a3b8"}}>
+        <div style={{fontSize:40,marginBottom:10}}>🕸️</div>
+        <div style={{fontSize:14,fontWeight:700,color:"#475569",marginBottom:4}}>Agent DAG not yet generated</div>
+        <div style={{fontSize:12}}>This tab is populated during Generate Analysis.</div>
+      </div>
+    );
+  }
+
+  const{nodes,edges}=dagData;
+  const{positioned,svgW,svgH}=layoutDAG(nodes,edges);
+  const posMap={};
+  positioned.forEach(n=>{posMap[n.id]=n;});
+
+  const selNode=selected?posMap[selected]:null;
+  const agentMap={};
+  (agents||[]).forEach(a=>{agentMap[a.name]=a;});
+
+  const edgePaths=edges.map((e,i)=>{
+    const f=e.from||e.source;const t=e.to||e.target;
+    const fn=posMap[f];const tn=posMap[t];
+    if(!fn||!tn) return null;
+    const x1=fn.x+fn.w,y1=fn.y+fn.h/2;
+    const x2=tn.x,y2=tn.y+tn.h/2;
+    const cp=Math.abs(x2-x1)*0.5;
+    const isCrit=(dagData.criticalPath||[]).includes(f)&&(dagData.criticalPath||[]).includes(t);
+    const isSelected=selected&&(f===selected||t===selected);
+    return{...e,i,x1,y1,x2,y2,cp,isCrit,isSelected,path:`M${x1},${y1} C${x1+cp},${y1} ${x2-cp},${y2} ${x2},${y2}`};
+  }).filter(Boolean);
+
+  return(
+    <div>
+      <div style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap",marginBottom:12,padding:"10px 14px",background:"#0f172a",borderRadius:12,border:"1px solid rgba(255,255,255,0.08)"}}>
+        <span style={{fontSize:11,fontWeight:700,color:"#64748b",textTransform:"uppercase",letterSpacing:.8,marginRight:4}}>Legend:</span>
+        {[["NLU","#6366f1"],["Orchestrator","#a855f7"],["Retrieval","#f59e0b"],["Generation","#10b981"],["Validation","#818cf8"],["Output","#22c55e"],["Critical Path","#f43f5e","dashed"]].map(([lbl,col,style])=>(
+          <div key={lbl} style={{display:"flex",alignItems:"center",gap:4}}>
+            {style==="dashed"?<svg width="24" height="10"><line x1="0" y1="5" x2="24" y2="5" stroke={col} strokeWidth="2" strokeDasharray="4 2"/></svg>:<div style={{width:10,height:10,borderRadius:3,background:col,flexShrink:0}}/>}
+            <span style={{fontSize:10,color:"#94a3b8"}}>{lbl}</span>
+          </div>
+        ))}
+        <div style={{marginLeft:"auto",display:"flex",gap:6,alignItems:"center"}}>
+          <button onClick={()=>setZoom(z=>Math.min(z+0.1,2))} style={{background:"rgba(255,255,255,0.1)",border:"none",color:"#e2e8f0",borderRadius:6,width:24,height:24,cursor:"pointer",fontSize:14,display:"flex",alignItems:"center",justifyContent:"center"}}>+</button>
+          <span style={{fontSize:11,color:"#94a3b8",minWidth:30,textAlign:"center"}}>{Math.round(zoom*100)}%</span>
+          <button onClick={()=>setZoom(z=>Math.max(z-0.1,0.4))} style={{background:"rgba(255,255,255,0.1)",border:"none",color:"#e2e8f0",borderRadius:6,width:24,height:24,cursor:"pointer",fontSize:14,display:"flex",alignItems:"center",justifyContent:"center"}}>−</button>
+          <button onClick={()=>setZoom(1)} style={{background:"rgba(255,255,255,0.1)",border:"none",color:"#a5b4fc",borderRadius:6,padding:"2px 8px",cursor:"pointer",fontSize:10,fontWeight:700}}>Reset</button>
+        </div>
+      </div>
+
+      <div style={{background:"#0f172a",borderRadius:14,border:"1px solid rgba(255,255,255,0.08)",overflow:"auto",padding:8,marginBottom:12,maxHeight:420}}>
+        <svg ref={svgRef} width={svgW*zoom} height={svgH*zoom} viewBox={`0 0 ${svgW} ${svgH}`} style={{display:"block",cursor:"grab"}}>
+          <defs>
+            <marker id="arrow-default" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L8,3 z" fill="#475569"/></marker>
+            <marker id="arrow-crit" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L8,3 z" fill="#f43f5e"/></marker>
+            <marker id="arrow-sel" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L8,3 z" fill="#a5b4fc"/></marker>
+            <filter id="glow"><feGaussianBlur stdDeviation="2.5" result="coloredBlur"/><feMerge><feMergeNode in="coloredBlur"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+          </defs>
+          <pattern id="grid" width="30" height="30" patternUnits="userSpaceOnUse"><path d="M 30 0 L 0 0 0 30" fill="none" stroke="rgba(255,255,255,0.03)" strokeWidth="1"/></pattern>
+          <rect width={svgW} height={svgH} fill="url(#grid)"/>
+          {edgePaths.map((e,i)=>{
+            const col=e.isCrit?"#f43f5e":e.isSelected?"#a5b4fc":"#334155";
+            const marker=e.isCrit?"url(#arrow-crit)":e.isSelected?"url(#arrow-sel)":"url(#arrow-default)";
+            const sw=e.isCrit?2.5:e.isSelected?2:1.5;
+            return(
+              <g key={i}>
+                <path d={e.path} fill="none" stroke={col} strokeWidth={sw} markerEnd={marker} strokeDasharray={e.isCrit?"6 3":undefined} className={animEdges&&e.isCrit?"dag-edge-animated":undefined} opacity={selected&&!e.isSelected?0.25:0.85}/>
+                {e.label&&<text x={(e.x1+e.x2)/2} y={(e.y1+e.y2)/2-5} fill="#64748b" fontSize="9" textAnchor="middle">{e.label}</text>}
+              </g>
+            );
+          })}
+          {positioned.map(node=>{
+            const col=getNodeColor(node.role);
+            const isCrit=(dagData.criticalPath||[]).includes(node.id);
+            const isSel=selected===node.id;
+            return(
+              <g key={node.id} className="dag-node" onClick={()=>setSelected(isSel?null:node.id)} style={{filter:isSel?"url(#glow)":undefined,opacity:selected&&!isSel?0.55:1,transition:"opacity 0.2s"}}>
+                {isCrit&&<rect x={node.x-3} y={node.y-3} width={node.w+6} height={node.h+6} rx={12} fill="none" stroke="#f43f5e" strokeWidth={1.5} strokeDasharray="4 2"/>}
+                <rect x={node.x} y={node.y} width={node.w} height={node.h} rx={10} fill={col.fill} stroke={isSel?"#e2e8f0":col.stroke} strokeWidth={isSel?2.5:1.5}/>
+                <circle cx={node.x+12} cy={node.y+12} r={8} fill="rgba(255,255,255,0.1)"/>
+                <text x={node.x+12} y={node.y+16} fill={col.text} fontSize="9" textAnchor="middle" fontWeight="700">{(node.executionLevel!=null?node.executionLevel:0)}</text>
+                <text x={node.x+node.w/2} y={node.y+node.h/2-5} fill={col.text} fontSize="11" textAnchor="middle" fontWeight="700" style={{pointerEvents:"none"}}>
+                  {node.label&&node.label.length>18?node.label.slice(0,17)+"…":node.label||node.id}
+                </text>
+                <text x={node.x+node.w/2} y={node.y+node.h/2+10} fill={col.stroke} fontSize="9" textAnchor="middle" style={{pointerEvents:"none"}}>
+                  {node.role&&node.role.length>20?node.role.slice(0,19)+"…":node.role||""}
+                </text>
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+
+      {selNode&&(()=>{
+        const agentDetail=agentMap[selNode.id]||agentMap[selNode.label]||null;
+        const col=getNodeColor(selNode.role);
+        const isCrit=(dagData.criticalPath||[]).includes(selNode.id);
+        return(
+          <div style={{border:`2px solid ${col.stroke}`,borderRadius:14,padding:16,background:"#0f172a",marginBottom:10,animation:"fadeIn 0.2s ease"}}>
+            <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:10}}>
+              <div style={{width:36,height:36,borderRadius:9,background:col.fill,border:`2px solid ${col.stroke}`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:16}}>🤖</div>
+              <div>
+                <div style={{fontWeight:800,color:"#e2e8f0",fontSize:14}}>{selNode.label||selNode.id}</div>
+                <div style={{fontSize:11,color:col.stroke}}>{selNode.role}</div>
+              </div>
+              {isCrit&&<span style={{background:"#fee2e2",color:"#be123c",borderRadius:999,padding:"2px 8px",fontSize:10,fontWeight:700,marginLeft:"auto"}}>🔴 Critical Path</span>}
+              <span style={{background:"rgba(255,255,255,0.08)",color:"#a5b4fc",borderRadius:999,padding:"2px 8px",fontSize:10,fontWeight:700,marginLeft:isCrit?"0":"auto"}}>Level {selNode.executionLevel||0}</span>
+            </div>
+            <div style={{fontSize:12,color:"#94a3b8",marginBottom:8,lineHeight:1.6}}>{selNode.description||agentDetail?.description||""}</div>
+            <div style={{display:"flex",flexWrap:"wrap",gap:8,fontSize:11}}>
+              {selNode.llm&&<div style={{background:"rgba(255,255,255,0.06)",border:"1px solid rgba(255,255,255,0.1)",borderRadius:7,padding:"4px 9px",color:"#7dd3fc"}}>🤖 {selNode.llm}</div>}
+              {agentDetail?.tools?.length>0&&<div style={{background:"rgba(255,255,255,0.06)",border:"1px solid rgba(255,255,255,0.1)",borderRadius:7,padding:"4px 9px",color:"#6ee7b7"}}>🔧 {agentDetail.tools.join(" · ")}</div>}
+            </div>
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginTop:10}}>
+              <div style={{background:"rgba(255,255,255,0.04)",borderRadius:8,padding:"8px 10px"}}>
+                <div style={{fontSize:10,fontWeight:700,color:"#64748b",marginBottom:4,textTransform:"uppercase",letterSpacing:.6}}>← Receives from</div>
+                {edges.filter(e=>(e.to||e.target)===selNode.id).map((e,i)=><div key={i} style={{fontSize:11,color:"#a5b4fc",marginBottom:2}}>• {e.from||e.source}{e.label?` (${e.label})`:""}</div>)}
+                {edges.filter(e=>(e.to||e.target)===selNode.id).length===0&&<div style={{fontSize:11,color:"#475569"}}>Entry point</div>}
+              </div>
+              <div style={{background:"rgba(255,255,255,0.04)",borderRadius:8,padding:"8px 10px"}}>
+                <div style={{fontSize:10,fontWeight:700,color:"#64748b",marginBottom:4,textTransform:"uppercase",letterSpacing:.6}}>→ Sends to</div>
+                {edges.filter(e=>(e.from||e.source)===selNode.id).map((e,i)=><div key={i} style={{fontSize:11,color:"#6ee7b7",marginBottom:2}}>• {e.to||e.target}{e.label?` (${e.label})`:""}</div>)}
+                {edges.filter(e=>(e.from||e.source)===selNode.id).length===0&&<div style={{fontSize:11,color:"#475569"}}>Terminal node</div>}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
+        <div style={{background:"#0f172a",border:"1px solid rgba(255,255,255,0.08)",borderRadius:12,padding:13}}>
+          <div style={{fontSize:11,fontWeight:700,color:"#64748b",textTransform:"uppercase",letterSpacing:.8,marginBottom:8}}>🔴 Critical Path</div>
+          {(dagData.criticalPath||[]).length>0?(
+            <div style={{display:"flex",flexWrap:"wrap",gap:4}}>
+              {dagData.criticalPath.map((id,i,arr)=>(
+                <Fragment key={id}>
+                  <span style={{background:"rgba(244,63,94,0.15)",border:"1px solid rgba(244,63,94,0.3)",color:"#fca5a5",borderRadius:6,padding:"2px 8px",fontSize:11,fontWeight:700}}>{id}</span>
+                  {i<arr.length-1&&<span style={{color:"#475569",fontSize:11,alignSelf:"center"}}>→</span>}
+                </Fragment>
+              ))}
+            </div>
+          ):<div style={{fontSize:12,color:"#475569"}}>Not identified</div>}
+        </div>
+        <div style={{background:"#0f172a",border:"1px solid rgba(255,255,255,0.08)",borderRadius:12,padding:13}}>
+          <div style={{fontSize:11,fontWeight:700,color:"#64748b",textTransform:"uppercase",letterSpacing:.8,marginBottom:8}}>📐 Execution Levels</div>
+          {(dagData.executionLevels||[]).map((lv,i)=>(
+            <div key={i} style={{display:"flex",alignItems:"center",gap:7,marginBottom:4}}>
+              <span style={{background:"rgba(99,102,241,0.2)",color:"#a5b4fc",borderRadius:5,padding:"1px 7px",fontSize:10,fontWeight:700,flexShrink:0}}>L{i}</span>
+              <span style={{fontSize:11,color:"#94a3b8"}}>{(lv.agents||lv.nodes||[lv]).join(" · ")}</span>
+            </div>
+          ))}
+          {(!dagData.executionLevels||dagData.executionLevels.length===0)&&<div style={{fontSize:12,color:"#475569"}}>Computed from topology</div>}
+        </div>
+      </div>
+      {dagData.notes&&<div style={{background:"rgba(99,102,241,0.08)",border:"1px solid rgba(99,102,241,0.2)",borderRadius:10,padding:"10px 14px",marginTop:8,fontSize:12,color:"#a5b4fc",lineHeight:1.6}}><strong style={{color:"#c4b5fd"}}>📝 Notes: </strong>{dagData.notes}</div>}
+      <div style={{marginTop:8,fontSize:11,color:"#475569",lineHeight:1.6,background:"rgba(255,255,255,0.03)",borderRadius:8,padding:"8px 12px"}}>Click any node to inspect its connections, LLM tier, tools, and data flow. Red dashed border = critical path node. The number inside the top-left circle = execution level (0 = entry).</div>
+    </div>
+  );
+};
+
+// ── Interactive HTML Export ────────────────────────────────────────────────────
+const buildInteractiveHTML=(results,eI,eS,confidence,clarRounds,problems,domainContext,docs,hfDatasets)=>{
+  const esc=s=>String(s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+  const escAttr=s=>String(s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+  const ts=new Date().toLocaleString();
+  const entities=results.entities?.entities||[];
+  const relationships=results.entities?.relationships||[];
+  const intents=results.intents?.intents||[];
+  const ontoCls=results.ontology?.ontology?.classes||[];
+  const trainingData=results.training?.trainingData||[];
+  const agents=results.agents?.agents||[];
+  const orch=results.agents?.orchestration||{};
+  const oa=results.orgAlignment||{};
+  const sc=results.qualityScorecard||{};
+  const dag=results.agentDAG||{};
+
+  const mkBadge=(txt,col)=>{
+    const cols={indigo:"background:#e0e7ff;color:#4338ca",green:"background:#dcfce7;color:#15803d",amber:"background:#fef3c7;color:#b45309",rose:"background:#ffe4e6;color:#be123c",sky:"background:#e0f2fe;color:#0369a1",slate:"background:#f1f5f9;color:#475569",purple:"background:#faf5ff;color:#7e22ce",teal:"background:#f0fdfa;color:#0f766e"};
+    return `<span style="${cols[col]||cols.indigo};border-radius:999px;padding:2px 9px;font-size:11px;font-weight:700;display:inline-block;white-space:nowrap">${esc(txt)}</span>`;
+  };
+
+  let contextHTML=`<div id="tab-context" class="tab-panel" style="display:block">
+    <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:14px;padding:18px;margin-bottom:16px">
+      <div style="font-size:16px;font-weight:700;color:#1e293b;margin-bottom:12px">🏭 Project Overview</div>
+      <table style="width:100%;border-collapse:collapse;font-size:13px">
+        <tr><td style="padding:5px 10px;color:#64748b;font-weight:600;width:140px">Industry</td><td style="padding:5px 10px;color:#1e293b">${esc(eI)}</td></tr>
+        <tr style="background:#f1f5f9"><td style="padding:5px 10px;color:#64748b;font-weight:600">Sub-Industry</td><td style="padding:5px 10px;color:#1e293b">${esc(eS)}</td></tr>
+        <tr><td style="padding:5px 10px;color:#64748b;font-weight:600">Confidence</td><td style="padding:5px 10px;color:#1e293b"><strong>${confidence}%</strong></td></tr>
+        <tr style="background:#f1f5f9"><td style="padding:5px 10px;color:#64748b;font-weight:600">Rounds</td><td style="padding:5px 10px;color:#1e293b">${clarRounds.length}</td></tr>
+        <tr><td style="padding:5px 10px;color:#64748b;font-weight:600">Version</td><td style="padding:5px 10px;color:#1e293b">Magnify v7.4</td></tr>
+        <tr style="background:#f1f5f9"><td style="padding:5px 10px;color:#64748b;font-weight:600">Generated</td><td style="padding:5px 10px;color:#1e293b">${ts}</td></tr>
+      </table>
+    </div>
+    <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:14px;padding:18px;margin-bottom:16px">
+      <div style="font-size:15px;font-weight:700;color:#1e293b;margin-bottom:10px">📝 Problem Statements</div>
+      ${problems.filter(Boolean).map((p,i)=>`<div style="display:flex;gap:10px;align-items:flex-start;margin-bottom:10px;padding:10px 13px;background:#fff;border:1px solid #e2e8f0;border-left:4px solid #6366f1;border-radius:8px"><span style="font-weight:700;color:#6366f1;min-width:20px">${i+1}</span><span style="font-size:13px;color:#334155;line-height:1.6">${esc(p)}</span></div>`).join("")}
+    </div>
+    ${domainContext&&domainContext.trim()?`<div style="background:#f5f3ff;border:1px solid #ddd6fe;border-radius:14px;padding:16px;margin-bottom:16px"><div style="font-weight:700;color:#6d28d9;font-size:13px;margin-bottom:8px">🧭 Domain Context</div><div style="font-size:13px;color:#4c1d95;line-height:1.7;white-space:pre-wrap">${esc(domainContext)}</div></div>`:""}
+    ${docs&&docs.length>0?`<div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:14px;padding:16px;margin-bottom:16px"><div style="font-weight:700;color:#15803d;font-size:13px;margin-bottom:8px">📎 Context Documents</div>${docs.map(d=>`<div style="font-size:12px;color:#166534;margin-bottom:4px">• ${esc(d.name)} <span style="color:#94a3b8">(${d.type||"txt"}${d.pdfPages?" · "+d.pdfPages+" pages":""}${d.text?" · "+Math.round(d.text.length/1000)+"k chars":""})</span></div>`).join("")}</div>`:""}
+    ${clarRounds.map((r,ri)=>`
+    <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:14px;padding:16px;margin-bottom:12px">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px">
+        <div style="background:#4f46e5;color:#fff;border-radius:50%;width:28px;height:28px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex-shrink:0">${ri+1}</div>
+        <div style="font-weight:700;color:#1e293b;font-size:14px">Round ${ri+1} Clarifications</div>
+        <span style="background:#dcfce7;color:#15803d;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:700">${(r.questions||[]).filter(q=>(r.answers[q.id]||[]).length>0).length}/${(r.questions||[]).length} answered</span>
+      </div>
+      ${(r.questions||[]).map((q,qi)=>{
+        const selected=r.answers[q.id]||[];
+        const extra=r.extras[q.id]||"";
+        return `<div style="border:1px solid #e2e8f0;border-radius:10px;padding:12px;margin-bottom:10px;background:#fff">
+          <div style="font-weight:700;font-size:13px;color:#1e293b;margin-bottom:8px">${qi+1}. ${esc(q.question)}</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-bottom:6px">
+            ${(q.options||[]).map(opt=>{const checked=selected.includes(opt);return`<div style="display:flex;align-items:flex-start;gap:6px;padding:6px 9px;border-radius:7px;border:1.5px solid ${checked?"#6366f1":"#e2e8f0"};background:${checked?"#eef2ff":"#f8fafc"}"><span style="color:${checked?"#6366f1":"#cbd5e1"};font-weight:700;font-size:13px;flex-shrink:0">${checked?"✓":"○"}</span><span style="font-size:12px;color:${checked?"#4338ca":"#94a3b8"};font-weight:${checked?"700":"400"}">${esc(opt)}</span></div>`;}).join("")}
+          </div>
+          ${extra?`<div style="background:#f8fafc;border-radius:7px;padding:7px 10px;font-size:12px;color:#475569;border-left:3px solid #c7d2fe"><em>Context:</em> ${esc(extra)}</div>`:""}
+        </div>`;
+      }).join("")}
+      ${r.freeText?`<div style="background:#eef2ff;border:1px solid #c7d2fe;border-radius:10px;padding:10px 13px;font-size:12px;color:#3730a3"><strong>Additional context:</strong> ${esc(r.freeText)}</div>`:""}
+    </div>`).join("")}
+  </div>`;
+
+  let entitiesHTML=`<div id="tab-entities" class="tab-panel" style="display:none"><div style="font-weight:700;color:#1e293b;font-size:15px;margin-bottom:10px">Entities (${entities.length})</div>${entities.map(e=>`<div style="border:1px solid #e2e8f0;border-radius:12px;padding:12px 14px;background:#f8fafc;margin-bottom:8px"><div style="display:flex;gap:8px;align-items:center;margin-bottom:4px"><strong style="font-size:13px;color:#1e293b">${esc(e.name)}</strong>${mkBadge(e.type,"sky")}</div><div style="font-size:12px;color:#64748b;margin-bottom:5px">${esc(e.description)}</div>${(e.attributes||[]).length>0?`<div style="font-size:11px;color:#4338ca">Attrs: ${e.attributes.join(", ")}</div>`:""}</div>`).join("")}<div style="font-weight:700;color:#1e293b;font-size:15px;margin:18px 0 10px">Relationships (${relationships.length})</div>${relationships.map(r=>`<div style="border:1px solid #e2e8f0;border-radius:12px;padding:10px 14px;background:#f8fafc;margin-bottom:7px;display:flex;align-items:center;gap:8px;flex-wrap:wrap"><strong style="color:#4338ca">${esc(r.from)}</strong><span style="color:#94a3b8;font-size:12px">—${esc(r.relation)}→</span><strong style="color:#15803d">${esc(r.to)}</strong>${mkBadge(r.cardinality,"amber")}${r.description?`<div style="width:100%;font-size:11px;color:#64748b;margin-top:3px">${esc(r.description)}</div>`:""}</div>`).join("")}</div>`;
+
+  const cats=[...new Set(intents.map(i=>i.category))];
+  let intentsHTML=`<div id="tab-intents" class="tab-panel" style="display:none">`;
+  cats.forEach(cat=>{intentsHTML+=`<div style="margin-bottom:16px"><div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><strong style="color:#1e293b;font-size:14px">${esc(cat)}</strong>${mkBadge(intents.filter(i=>i.category===cat).length+"","indigo")}</div>${intents.filter(i=>i.category===cat).map(it=>`<div style="border:1px solid #e2e8f0;border-radius:11px;padding:11px 14px;background:#f8fafc;margin-bottom:7px"><div style="display:flex;align-items:center;gap:6px;margin-bottom:4px"><strong style="font-size:13px;color:#1e293b">${esc(it.intent)}</strong>${mkBadge(it.subCategory||"","slate")}</div><div style="font-size:12px;color:#64748b;margin-bottom:5px">${esc(it.description)}</div>${(it.exampleUtterances||[]).length>0?`<div style="font-size:11px;color:#475569;margin-bottom:3px">Utterances: ${it.exampleUtterances.map(u=>`<em>"${esc(u)}"</em>`).join(", ")}</div>`:""}${(it.slots||[]).length>0?`<div style="font-size:11px;color:#4338ca">Slots: ${it.slots.join(", ")}</div>`:""}</div>`).join("")}</div>`;});
+  intentsHTML+=`</div>`;
+
+  let ontologyHTML=`<div id="tab-ontology" class="tab-panel" style="display:none"><div style="font-weight:700;color:#1e293b;font-size:15px;margin-bottom:10px">Classes (${ontoCls.length})</div>${ontoCls.map(c=>`<div style="border:1px solid #e2e8f0;border-radius:11px;padding:11px 14px;background:#f8fafc;margin-bottom:7px"><strong style="font-size:13px;color:#1e293b">${esc(c.class)}</strong><span style="font-size:11px;color:#94a3b8;margin:0 6px">extends</span><span style="font-size:12px;color:#6366f1;font-weight:600">${esc(c.parent||"Thing")}</span><div style="font-size:12px;color:#64748b;margin-top:4px">${esc(c.description)}</div>${(c.properties||[]).length>0?`<div style="font-size:11px;color:#4338ca;margin-top:3px">Props: ${c.properties.join(", ")}</div>`:""}</div>`).join("")}</div>`;
+  let trainingHTML=`<div id="tab-training" class="tab-panel" style="display:none"><div style="font-weight:700;color:#1e293b;font-size:15px;margin-bottom:10px">Training Examples (${trainingData.length})</div>${trainingData.map((t,i)=>`<div style="border:1px solid #e2e8f0;border-radius:11px;padding:11px 14px;background:#f8fafc;margin-bottom:7px"><strong style="font-size:13px;color:#1e293b">${esc(t.text)}</strong><div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap"><span style="background:#e0e7ff;color:#4338ca;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:700">${esc(t.intent||"")}</span>${t.label?`<span style="background:#fef3c7;color:#b45309;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:700">${esc(t.label)}</span>`:""}${t.confidence?`<span style="background:#f0fdf4;color:#15803d;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:700">${Math.round(t.confidence*100)}%</span>`:""}</div>${t.notes?`<div style="font-size:11px;color:#94a3b8;margin-top:4px">${esc(t.notes)}</div>`:""}</div>`).join("")}</div>`;
+
+  const flowItems=(orch.flow||[]).map((fl,i)=>{const flStr=typeof fl==="object"&&fl!==null?(fl.step||fl.description||fl.action||fl.text||JSON.stringify(fl)):String(fl||"");return`<li style="display:flex;align-items:flex-start;gap:8px;margin-bottom:6px;padding:6px 10px;background:#f8fafc;border-radius:8px;border:1px solid #e2e8f0"><span style="min-width:20px;height:20px;border-radius:50%;background:#4f46e5;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;flex-shrink:0">${i+1}</span><span style="font-size:12px;color:#475569;line-height:1.5">${esc(flStr)}</span></li>`;}).join("");
+  let agentsHTML=`<div id="tab-agents" class="tab-panel" style="display:none">
+    <div style="font-weight:700;color:#1e293b;font-size:15px;margin-bottom:10px">Agent Roster (${agents.length})</div>
+    ${agents.map(a=>`<div style="border:1px solid #c7d2fe;border-radius:12px;padding:13px 16px;background:#eef2ff;margin-bottom:10px">
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap">
+        <strong style="font-size:13px;color:#3730a3">${esc(a.name)}</strong>
+        <span style="background:#e0e7ff;color:#4338ca;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:700">${esc(a.role||"")}</span>
+        ${a.llmNeeded?`<span style="background:#e0f2fe;color:#0369a1;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:700">🤖 ${esc(a.llmNeeded)}</span>`:""}
+      </div>
+      <div style="font-size:12px;color:#475569;margin-bottom:8px;line-height:1.6">${esc(a.description||"")}</div>
+      ${(a.tools||[]).length>0?`<div style="font-size:11px;color:#15803d;margin-bottom:4px"><strong>Tools:</strong> ${a.tools.map(t=>esc(t)).join(", ")}</div>`:""}
+      <div style="display:flex;gap:12px;flex-wrap:wrap;font-size:11px;margin-top:4px">
+        ${(a.inputFrom||[]).length>0?`<div style="color:#475569"><strong>From:</strong> ${a.inputFrom.map(x=>esc(x)).join(", ")}</div>`:""}
+        ${(a.outputTo||[]).length>0?`<div style="color:#475569"><strong>To:</strong> ${a.outputTo.map(x=>esc(x)).join(", ")}</div>`:""}
+      </div>
+    </div>`).join("")}
+    ${orch.pattern||orch.description||flowItems?`<div style="border:1px solid #e2e8f0;border-radius:12px;padding:14px 16px;background:#f8fafc;margin-top:8px">
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+        <strong style="font-size:14px;color:#1e293b">Orchestration</strong>
+        ${orch.pattern?`<span style="background:#fef3c7;color:#b45309;border-radius:999px;padding:2px 9px;font-size:11px;font-weight:700">${esc(orch.pattern)}</span>`:""}
+      </div>
+      ${orch.description?`<div style="font-size:12px;color:#64748b;margin-bottom:10px;line-height:1.6">${esc(orch.description)}</div>`:""}
+      ${flowItems?`<div style="font-size:12px;font-weight:700;color:#475569;margin-bottom:6px">Flow Steps:</div><ol style="margin:0;padding:0;list-style:none">${flowItems}</ol>`:""}
+    </div>`:""}
+  </div>`;
+
+  const dagDataStr=JSON.stringify({dag,agents}).replace(/\\/g,"\\\\").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+  const dagHTML=`<div id="tab-dag" class="tab-panel" style="display:none" data-dag="${dagDataStr}">
+  <div style="background:#0f172a;border-radius:14px;padding:16px;color:#e2e8f0;font-size:12px;margin-bottom:10px">
+    <strong style="color:#a5b4fc;font-size:13px">&#x1F578;&#xFE0F; Agent DAG</strong><br/>
+    <span style="color:#64748b;font-size:11px">Click any node to inspect connections, LLM tier, tools, and data flow.</span>
+  </div>
+  <div id="dag-canvas" style="background:#0f172a;border-radius:14px;border:1px solid rgba(255,255,255,0.08);padding:10px;overflow:auto;min-height:300px">
+    <svg id="dag-svg" style="display:block"></svg>
+  </div>
+  <div id="dag-detail" style="margin-top:10px;display:none"></div>
+  <div id="dag-meta" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px"></div>
+  </div>`;
+
+  let scorecardHTML=`<div id="tab-scorecard" class="tab-panel" style="display:none">`;
+  if(sc&&sc.overallScore!=null){
+    const og=scoreToGrade(sc.overallScore);
+    const gcSC=GRADE_COLOR[og]||GRADE_COLOR.C;
+    scorecardHTML+=`<div style="background:linear-gradient(135deg,#1e1b4b,#312e81);border-radius:14px;padding:18px;margin-bottom:16px;display:flex;align-items:center;gap:20px;flex-wrap:wrap">
+      <div style="text-align:center;flex-shrink:0;background:rgba(255,255,255,0.08);border-radius:12px;padding:14px 20px">
+        <div style="font-size:48px;font-weight:900;color:#fff;line-height:1">${og}</div>
+        <div style="font-size:12px;color:#a5b4fc;margin-top:2px">${overallGradeLabel(og)}</div>
+        <div style="font-size:22px;font-weight:800;color:#e2e8f0;margin-top:4px">${sc.overallScore}/100</div>
+      </div>
+      <div style="flex:1;min-width:200px">
+        <div style="font-size:14px;font-weight:700;color:#a5b4fc;margin-bottom:6px">📊 Repository Quality Scorecard</div>
+        <div style="font-size:12px;color:#cbd5e1;line-height:1.65">${esc(sc.summary||"")}</div>
+      </div>
+    </div>`;
+    (sc.dimensions||[]).forEach(dim=>{
+      const g=scoreToGrade(Math.round((dim.score/dim.maxScore)*100));
+      const gc2=GRADE_COLOR[g]||GRADE_COLOR.C;
+      const pct=Math.round((dim.score/dim.maxScore)*100);
+      const dimId=`dim-${dim.name.replace(/\s+/g,"-").toLowerCase()}`;
+      scorecardHTML+=`<div style="border:1px solid ${gc2.border};border-radius:12px;padding:13px 16px;background:#fff;margin-bottom:10px">
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;cursor:pointer" onclick="var d=document.getElementById('${dimId}');d.style.display=d.style.display==='none'?'block':'none'">
+          <span style="font-size:17px">${esc(dim.icon||"📌")}</span>
+          <strong style="font-size:13px;color:#1e293b;flex:1">${esc(dim.name)}</strong>
+          <span style="background:${gc2.bg};color:${gc2.fg};border:1px solid ${gc2.border};border-radius:999px;padding:2px 10px;font-size:12px;font-weight:800">${g} · ${dim.score}/${dim.maxScore}</span>
+          <span style="font-size:10px;color:#94a3b8">▼ details</span>
+        </div>
+        <div style="background:#f1f5f9;border-radius:999px;height:7px;margin-bottom:8px;overflow:hidden">
+          <div style="background:${gc2.fg};height:7px;border-radius:999px;width:${pct}%"></div>
+        </div>
+        <div id="${dimId}" style="display:none;padding-top:8px;border-top:1px solid #f1f5f9">
+          <div style="font-size:12px;color:#475569;margin-bottom:8px;line-height:1.65">${esc(dim.rationale||"")}</div>
+          ${(dim.recommendations||[]).length>0?`<div style="font-size:11px;font-weight:700;color:#64748b;margin-bottom:4px;text-transform:uppercase;letter-spacing:.6px">Recommendations</div><ul style="margin:0;padding-left:16px">${(dim.recommendations||[]).map(r=>`<li style="font-size:11px;color:#64748b;margin-bottom:2px">${esc(r)}</li>`).join("")}</ul>`:""}
+        </div>
+      </div>`;
+    });
+    if(sc.strengthsSummary||sc.gapsSummary){
+      scorecardHTML+=`<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px">
+        ${sc.strengthsSummary?`<div style="background:#f0fdf4;border:1px solid #86efac;border-radius:11px;padding:13px"><div style="font-size:12px;font-weight:700;color:#15803d;margin-bottom:6px">✅ Strengths</div><div style="font-size:12px;color:#166534;line-height:1.65">${esc(sc.strengthsSummary)}</div></div>`:""}
+        ${sc.gapsSummary?`<div style="background:#fff1f2;border:1px solid #fecdd3;border-radius:11px;padding:13px"><div style="font-size:12px;font-weight:700;color:#be123c;margin-bottom:6px">🔧 Priority Gaps</div><div style="font-size:12px;color:#9f1239;line-height:1.65">${esc(sc.gapsSummary)}</div></div>`:""}
+      </div>`;
+    }
+  }else{scorecardHTML+=`<div style="text-align:center;padding:40px;color:#94a3b8;font-size:13px">No scorecard data available.</div>`;}
+  scorecardHTML+=`</div>`;
+
+  const prioColors={Critical:"background:#fee2e2;color:#991b1b;border:1px solid #fecaca",High:"background:#fff7ed;color:#9a3412;border:1px solid #fed7aa",Medium:"background:#fef9c3;color:#854d0e;border:1px solid #fde68a",Low:"background:#f0fdf4;color:#166534;border:1px solid #bbf7d0"};
+  let orgHTML=`<div id="tab-orgalign" class="tab-panel" style="display:none">`;
+  if(oa.executiveSummary){orgHTML+=`<div style="background:linear-gradient(135deg,#1e1b4b,#312e81);border-radius:14px;padding:18px;margin-bottom:16px"><div style="font-size:14px;font-weight:700;color:#a5b4fc;margin-bottom:8px">📋 Executive Summary</div><div style="font-size:13px;color:#e2e8f0;line-height:1.75">${esc(oa.executiveSummary)}</div></div>`;}
+  if((oa.changes||[]).length>0){
+    orgHTML+=`<div style="font-weight:700;color:#1e293b;font-size:15px;margin-bottom:10px">Recommended Changes (${oa.changes.length})</div>`;
+    (oa.changes||[]).forEach((c,ci)=>{
+      const pc=prioColors[c.priority]||prioColors.Medium;
+      const detId=`oa-det-${ci}`;
+      orgHTML+=`<div style="border:1px solid #e2e8f0;border-radius:13px;padding:14px 16px;background:#fff;margin-bottom:10px">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap">
+          <span style="font-size:18px">${esc(c.icon||"🏛️")}</span>
+          <strong style="font-size:13px;color:#1e293b">${esc(c.area)}</strong>
+          <span style="${pc};border-radius:999px;padding:2px 9px;font-size:11px;font-weight:700">${esc(c.priority)}</span>
+          ${c.timeframe?`<span style="background:#f1f5f9;color:#475569;border-radius:999px;padding:2px 9px;font-size:11px">⏱ ${esc(c.timeframe)}</span>`:""}
+          <button onclick="var d=document.getElementById('${detId}');var b=document.getElementById('${detId}-btn');if(d.style.display==='none'){d.style.display='block';b.textContent='▲ hide details';}else{d.style.display='none';b.textContent='▼ show details';}" id="${detId}-btn" style="margin-left:auto;background:#f1f5f9;border:none;border-radius:7px;padding:3px 10px;font-size:11px;font-weight:700;color:#475569;cursor:pointer">▼ show details</button>
+        </div>
+        <div style="font-size:13px;color:#334155;line-height:1.65;margin-bottom:0">${esc(c.description)}</div>
+        <div id="${detId}" style="display:none;margin-top:10px;padding-top:10px;border-top:1px solid #f1f5f9">
+          ${c.rationale?`<div style="background:#f8fafc;border-radius:8px;padding:9px 12px;margin-bottom:10px;border-left:3px solid #c7d2fe"><div style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.8px;margin-bottom:4px">Rationale</div><div style="font-size:12px;color:#475569;line-height:1.65">${esc(c.rationale)}</div></div>`:""}
+          ${(c.successMetrics||[]).length>0?`<div><div style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.8px;margin-bottom:6px">Success Metrics</div><ul style="margin:0;padding-left:0;list-style:none">${(c.successMetrics||[]).map(m=>`<li style="display:flex;align-items:flex-start;gap:6px;margin-bottom:5px;padding:5px 8px;background:#f0fdf4;border-radius:7px;border:1px solid #bbf7d0"><span style="color:#16a34a;font-weight:700;flex-shrink:0">✓</span><span style="font-size:12px;color:#166534;line-height:1.5">${esc(String(m||""))}</span></li>`).join("")}</ul></div>`:""}
+        </div>
+      </div>`;
+    });
+  }
+  if((oa.roadmap||[]).length>0){
+    orgHTML+=`<div style="font-weight:700;color:#1e293b;font-size:15px;margin:16px 0 10px">Implementation Roadmap</div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px">${(oa.roadmap||[]).map((p,pi)=>`<div style="border:1px solid #e2e8f0;border-radius:12px;padding:13px;background:#f8fafc"><div style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.8px;margin-bottom:4px">${esc(p.phase||`Phase ${pi+1}`)}</div><div style="font-size:13px;font-weight:700;color:#1e293b;margin-bottom:8px">${esc(p.title||"")}</div><ul style="margin:0;padding-left:0;list-style:none">${(p.items||[]).map(it=>`<li style="font-size:11px;color:#475569;margin-bottom:4px;display:flex;gap:5px;align-items:flex-start"><span style="color:#6366f1;flex-shrink:0;font-weight:700">•</span><span>${esc(String(it||""))}</span></li>`).join("")}</ul></div>`).join("")}</div>`;
+  }
+  orgHTML+=`</div>`;
+
+  const overallG=sc.overallScore!=null?scoreToGrade(sc.overallScore):"?";
+  const summaryBadges=[
+    ["Entities",entities.length,"#e0f2fe","#0369a1"],["Relationships",relationships.length,"#dcfce7","#15803d"],["Intents",intents.length,"#e0e7ff","#4338ca"],["Ontology Classes",ontoCls.length,"#fef3c7","#b45309"],["Training Examples",trainingData.length,"#ffe4e6","#be123c"],["Agents",agents.length,"#f1f5f9","#475569"],["DAG Nodes",(dag.nodes||[]).length,"#f5f3ff","#7e22ce"],["Org Changes",(oa.changes||[]).length,"#faf5ff","#7e22ce"],["Quality Score",sc.overallScore!=null?`${sc.overallScore}/100`:"N/A","#dcfce7","#15803d"],
+  ].map(([label,n,bg,fg])=>`<div style="background:${bg};border-radius:10px;padding:8px 14px;text-align:center;flex:1;min-width:80px"><div style="font-size:20px;font-weight:900;color:${fg}">${n}</div><div style="font-size:11px;color:${fg};opacity:.75;font-weight:600">${label}</div></div>`).join("");
+
+  return `<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1.0"/><title>Magnify v7.4 — ${esc(eI)} / ${esc(eS)}</title>
+<style>*{box-sizing:border-box;margin:0;padding:0}body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#0f172a;min-height:100vh;padding:16px}::-webkit-scrollbar{width:6px;height:6px}::-webkit-scrollbar-track{background:#f1f5f9}::-webkit-scrollbar-thumb{background:#cbd5e1;border-radius:3px}.tab-btn{background:#f1f5f9;color:#64748b;border:none;border-radius:8px;padding:7px 13px;font-size:12px;font-weight:700;cursor:pointer;margin-right:4px;margin-bottom:4px;transition:background .15s,color .15s}.tab-btn.active{background:#4f46e5;color:#fff}.tab-btn:hover:not(.active){background:#e2e8f0}</style></head>
+<body><div style="max-width:900px;margin:0 auto">
+  <div style="display:flex;align-items:center;gap:12px;margin-bottom:16px">
+    <svg width="46" height="46" viewBox="0 0 230 175" style="border-radius:10px;flex-shrink:0" xmlns="http://www.w3.org/2000/svg"><rect width="230" height="175" fill="#0000e0" rx="10"/><path d="M 30 140 A 70 70 0 1 1 140 140 L 115 140 A 45 45 0 1 0 55 140 Z" fill="white"/><circle cx="158" cy="42" r="26" fill="#cc0000"/><rect x="108" y="80" width="32" height="60" fill="#0000e0"/></svg>
+    <div><div style="color:#fff;font-size:24px;font-weight:900;letter-spacing:-1px;line-height:1">Magnify</div><div style="color:#a5b4fc;font-size:11px;margin-top:1px">Enterprise Curated Repository v7.4 — Interactive Export</div></div>
+    <div style="margin-left:auto;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.12);border-radius:10px;padding:8px 14px;text-align:right">
+      <div style="color:#e2e8f0;font-size:12px;font-weight:700">${esc(eI)} / ${esc(eS)}</div>
+      <div style="color:#a5b4fc;font-size:11px;margin-top:2px">${confidence}% · ${clarRounds.length} round${clarRounds.length!==1?"s":""} · Quality: ${overallG} · ${ts}</div>
+    </div>
+  </div>
+  <div style="background:#fff;border-radius:18px;box-shadow:0 2px 24px rgba(0,0,0,0.15);padding:22px;margin-bottom:14px">
+    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:18px">${summaryBadges}</div>
+    <div style="display:flex;flex-wrap:wrap;margin-bottom:16px">
+      <button class="tab-btn active" onclick="switchTab('context',this)">📋 Problem &amp; Clarifications</button>
+      <button class="tab-btn" onclick="switchTab('entities',this)">Entities &amp; Relations</button>
+      <button class="tab-btn" onclick="switchTab('intents',this)">Intent Taxonomy</button>
+      <button class="tab-btn" onclick="switchTab('ontology',this)">Ontology</button>
+      <button class="tab-btn" onclick="switchTab('training',this)">Training Data</button>
+      <button class="tab-btn" onclick="switchTab('agents',this)">Agent Orchestration</button>
+      <button class="tab-btn" onclick="switchTab('dag',this)">🕸️ Agent DAG</button>
+      <button class="tab-btn" onclick="switchTab('orgalign',this)">🏛️ Org Alignment</button>
+      <button class="tab-btn" onclick="switchTab('scorecard',this)">📊 Quality Scorecard</button>
+    </div>
+    ${contextHTML}${entitiesHTML}${intentsHTML}${ontologyHTML}${trainingHTML}${agentsHTML}${dagHTML}${orgHTML}${scorecardHTML}
+  </div>
+  <div style="text-align:center;color:#475569;font-size:11px;padding-bottom:10px">Generated by <strong style="color:#a5b4fc">Magnify Enterprise Curated Repository v7.4</strong> · ${ts}</div>
+</div>
+<script>
+function switchTab(id,btn){
+  document.querySelectorAll('.tab-panel').forEach(function(p){p.style.display='none';});
+  document.querySelectorAll('.tab-btn').forEach(function(b){b.classList.remove('active');});
+  document.getElementById('tab-'+id).style.display='block';
+  btn.classList.add('active');
+  if(id==='dag') initDAG();
+}
+var dagInitDone=false;
+function initDAG(){
+  if(dagInitDone) return;dagInitDone=true;
+  var panel=document.getElementById('tab-dag');if(!panel) return;
+  var raw=panel.getAttribute('data-dag');if(!raw) return;
+  var parsed;
+  try{var decoded=raw.replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>');parsed=JSON.parse(decoded);}
+  catch(e){document.getElementById('dag-canvas').innerHTML='<div style="text-align:center;padding:40px;color:#f43f5e">DAG parse error: '+e.message+'</div>';return;}
+  var dag=parsed.dag||{};var agentsArr=parsed.agents||[];
+  if(!dag||!dag.nodes||!dag.nodes.length){document.getElementById('dag-canvas').innerHTML='<div style="text-align:center;padding:40px;color:#475569">No DAG data available.</div>';return;}
+  var agentMap={};agentsArr.forEach(function(a){agentMap[a.name]=a;});
+  var nodes=dag.nodes,edges=dag.edges||[];
+  var NODE_W=160,NODE_H=64,PAD_X=40,PAD_Y=55,MX=30,MY=40;
+  var inE={},outE={};
+  nodes.forEach(function(n){inE[n.id]=[];outE[n.id]=[];});
+  edges.forEach(function(e){if(inE[e.to]!==undefined)inE[e.to].push(e.from);if(outE[e.from]!==undefined)outE[e.from].push(e.to);});
+  var level={};var vis={};
+  function dfs(id){if(vis[id])return level[id]||0;vis[id]=true;if(!inE[id]||inE[id].length===0){level[id]=0;return 0;}var m=0;inE[id].forEach(function(p){var v=dfs(p);if(v>m)m=v;});level[id]=m+1;return m+1;}
+  nodes.forEach(function(n){dfs(n.id);});
+  var byLevel={};nodes.forEach(function(n){var l=level[n.id]||0;if(!byLevel[l])byLevel[l]=[];byLevel[l].push(n);});
+  var levelKeys=Object.keys(byLevel).map(Number).sort(function(a,b){return a-b;});
+  var maxL=levelKeys[levelKeys.length-1]||0;
+  var pos={};
+  for(var l=0;l<=maxL;l++){var ln=byLevel[l]||[];var th=ln.length*NODE_H+(ln.length-1)*PAD_Y;ln.forEach(function(n,i){pos[n.id]={x:MX+l*(NODE_W+PAD_X),y:MY+i*(NODE_H+PAD_Y)-th/2+250,w:NODE_W,h:NODE_H,node:n};});}
+  var yVals=Object.keys(pos).map(function(k){return pos[k].y;});var minY=Math.min.apply(null,yVals);
+  if(minY<MY)Object.keys(pos).forEach(function(k){pos[k].y+=MY-minY;});
+  var xMax=Math.max.apply(null,Object.keys(pos).map(function(k){return pos[k].x+pos[k].w;}));
+  var yMax=Math.max.apply(null,Object.keys(pos).map(function(k){return pos[k].y+pos[k].h;}));
+  var svgW=xMax+MX,svgH=yMax+MY;
+  var NS="http://www.w3.org/2000/svg";var svg=document.getElementById('dag-svg');
+  svg.setAttribute('width',svgW);svg.setAttribute('height',svgH);svg.setAttribute('viewBox','0 0 '+svgW+' '+svgH);
+  function el(tag,attrs,txt){var e=document.createElementNS(NS,tag);Object.keys(attrs).forEach(function(k){e.setAttribute(k,attrs[k]);});if(txt!=null)e.textContent=txt;return e;}
+  var defs=el('defs',{});
+  ['default','crit','sel'].forEach(function(t){var m=el('marker',{id:'arr-'+t,markerWidth:8,markerHeight:8,refX:6,refY:3,orient:'auto'});var p2=el('path',{d:'M0,0 L0,6 L8,3 z',fill:t==='crit'?'#f43f5e':t==='sel'?'#a5b4fc':'#475569'});m.appendChild(p2);defs.appendChild(m);});
+  svg.appendChild(defs);svg.appendChild(el('rect',{width:svgW,height:svgH,fill:'#0f172a'}));
+  var crit=dag.criticalPath||[];
+  function getNC(role){var r=(role||'').toLowerCase();if(r.indexOf('nlu')>-1||r.indexOf('intent')>-1)return{f:'#312e81',s:'#6366f1',t:'#e0e7ff'};if(r.indexOf('rout')>-1||r.indexOf('dispatch')>-1)return{f:'#1e3a5f',s:'#3b82f6',t:'#dbeafe'};if(r.indexOf('orchestrat')>-1)return{f:'#3b0764',s:'#a855f7',t:'#f3e8ff'};if(r.indexOf('generat')>-1||r.indexOf('respons')>-1)return{f:'#064e3b',s:'#10b981',t:'#d1fae5'};if(r.indexOf('retriev')>-1||r.indexOf('search')>-1)return{f:'#1c1917',s:'#f59e0b',t:'#fef3c7'};if(r.indexOf('valid')>-1||r.indexOf('guardrail')>-1)return{f:'#1e1b4b',s:'#818cf8',t:'#e0e7ff'};if(r.indexOf('output')>-1||r.indexOf('format')>-1)return{f:'#14532d',s:'#22c55e',t:'#dcfce7'};return{f:'#1e293b',s:'#64748b',t:'#f1f5f9'};}
+  var edgeGroup=document.createElementNS(NS,'g');svg.appendChild(edgeGroup);
+  edges.forEach(function(e){var fp=pos[e.from],tp=pos[e.to];if(!fp||!tp)return;var x1=fp.x+fp.w,y1=fp.y+fp.h/2,x2=tp.x,y2=tp.y+tp.h/2;var cp=Math.abs(x2-x1)*0.5;var ic=crit.indexOf(e.from)>-1&&crit.indexOf(e.to)>-1;var d='M'+x1+','+y1+' C'+(x1+cp)+','+y1+' '+(x2-cp)+','+y2+' '+x2+','+y2;var path=el('path',{d:d,fill:'none',stroke:ic?'#f43f5e':'#334155','stroke-width':ic?2.5:1.5,'marker-end':ic?'url(#arr-crit)':'url(#arr-default)',opacity:'0.85'});if(ic)path.setAttribute('stroke-dasharray','6 3');edgeGroup.appendChild(path);});
+  var nodeGroup=document.createElementNS(NS,'g');svg.appendChild(nodeGroup);
+  var selId=null;
+  nodes.forEach(function(n){var p=pos[n.id];if(!p)return;var col=getNC(n.role);var ic=crit.indexOf(n.id)>-1;var g=document.createElementNS(NS,'g');g.style.cursor='pointer';if(ic){var cr=el('rect',{x:p.x-3,y:p.y-3,width:p.w+6,height:p.h+6,rx:12,fill:'none',stroke:'#f43f5e','stroke-width':1.5,'stroke-dasharray':'4 2'});g.appendChild(cr);}g.appendChild(el('rect',{x:p.x,y:p.y,width:p.w,height:p.h,rx:10,fill:col.f,stroke:col.s,'stroke-width':1.5}));g.appendChild(el('circle',{cx:p.x+12,cy:p.y+12,r:8,fill:'rgba(255,255,255,0.1)'}));g.appendChild(el('text',{x:p.x+12,y:p.y+16,fill:col.t,'font-size':9,'text-anchor':'middle','font-weight':700},String(n.executionLevel||0)));var lbl=n.label||n.id;if(lbl.length>18)lbl=lbl.slice(0,17)+'\u2026';g.appendChild(el('text',{x:p.x+p.w/2,y:p.y+p.h/2-4,fill:col.t,'font-size':11,'text-anchor':'middle','font-weight':700},lbl));var rt=n.role||'';if(rt.length>20)rt=rt.slice(0,19)+'\u2026';g.appendChild(el('text',{x:p.x+p.w/2,y:p.y+p.h/2+10,fill:col.s,'font-size':9,'text-anchor':'middle'},rt));g.addEventListener('click',function(){selId=(selId===n.id)?null:n.id;var det=document.getElementById('dag-detail');if(!selId){det.style.display='none';det.innerHTML='';return;}det.style.display='block';var ag=agentMap[n.id]||agentMap[n.label]||{};var ins=edges.filter(function(e){return e.to===n.id;}).map(function(e){return e.from;});var outs=edges.filter(function(e){return e.from===n.id;}).map(function(e){return e.to;});det.innerHTML='<div style="border:2px solid '+col.s+';border-radius:14px;padding:14px;background:#0f172a;color:#e2e8f0">'+'<div style="font-weight:800;font-size:14px;margin-bottom:4px">'+n.label+'</div>'+'<div style="font-size:11px;color:'+col.s+';margin-bottom:8px">'+n.role+'</div>'+((n.description||ag.description)?'<div style="font-size:12px;color:#94a3b8;margin-bottom:8px;line-height:1.6">'+(n.description||ag.description)+'</div>':'')+'<div style="display:flex;gap:10px">'+'<div style="flex:1;background:rgba(255,255,255,0.04);border-radius:8px;padding:8px"><div style="font-size:10px;color:#64748b;font-weight:700;margin-bottom:4px">\u2190 FROM</div>'+(ins.length?ins.map(function(x){return'<div style="font-size:11px;color:#a5b4fc">\u2022 '+x+'</div>';}).join(''):'<div style="font-size:11px;color:#475569">Entry</div>')+'</div>'+'<div style="flex:1;background:rgba(255,255,255,0.04);border-radius:8px;padding:8px"><div style="font-size:10px;color:#64748b;font-weight:700;margin-bottom:4px">\u2192 TO</div>'+(outs.length?outs.map(function(x){return'<div style="font-size:11px;color:#6ee7b7">\u2022 '+x+'</div>';}).join(''):'<div style="font-size:11px;color:#475569">Terminal</div>')+'</div></div></div>';});nodeGroup.appendChild(g);});
+  var meta=document.getElementById('dag-meta');
+  if(meta){var cpH='<div style="background:#0f172a;border:1px solid rgba(255,255,255,0.08);border-radius:12px;padding:12px"><div style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.8px;margin-bottom:6px">Critical Path</div>'+(crit.length?crit.map(function(x,i){return'<span style="background:rgba(244,63,94,0.15);border:1px solid rgba(244,63,94,0.3);color:#fca5a5;border-radius:6px;padding:2px 7px;font-size:11px;font-weight:700;margin-right:3px">'+x+'</span>'+(i<crit.length-1?'<span style="color:#475569;font-size:10px"> \u2192 </span>':'');}).join(''):'<div style="font-size:12px;color:#475569">Not identified</div>')+'</div>';var elH='<div style="background:#0f172a;border:1px solid rgba(255,255,255,0.08);border-radius:12px;padding:12px"><div style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.8px;margin-bottom:6px">Execution Levels</div>'+((dag.executionLevels||[]).map(function(lv,i){return'<div style="display:flex;align-items:center;gap:6px;margin-bottom:3px"><span style="background:rgba(99,102,241,0.2);color:#a5b4fc;border-radius:5px;padding:1px 7px;font-size:10px;font-weight:700">L'+i+'</span><span style="font-size:11px;color:#94a3b8">'+(lv.agents||lv.nodes||[lv]).join(' \u00b7 ')+'</span></div>';}).join('')||'<div style="font-size:12px;color:#475569">Computed from topology</div>')+'</div>';meta.innerHTML=cpH+elH;}
+}
+<\/script></body></html>`;
+};
+
+const downloadInteractiveHTML=(results,eI,eS,confidence,clarRounds,problems,domainContext,docs,hfDatasets)=>{
+  const html=buildInteractiveHTML(results,eI,eS,confidence,clarRounds,problems,domainContext,docs,hfDatasets);
+  const b64=btoa(unescape(encodeURIComponent(html)));
+  const a=document.createElement("a");
+  a.href=`data:text/html;base64,${b64}`;
+  a.download=`magnify-v7.4-interactive-${eI.toLowerCase().replace(/\s+/g,"-")}.html`;
+  document.body.appendChild(a);a.click();document.body.removeChild(a);
+};
+
+// ── Modals ────────────────────────────────────────────────────────────────────
+const Modal=({title,onClose,children,footer,wide})=>(
+  <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.6)",zIndex:9999,display:"flex",alignItems:"center",justifyContent:"center",padding:16}} onClick={onClose}>
+    <div style={{background:"#fff",borderRadius:20,boxShadow:"0 8px 48px rgba(0,0,0,0.22)",maxWidth:wide?760:520,width:"100%",maxHeight:"90vh",display:"flex",flexDirection:"column"}} onClick={e=>e.stopPropagation()}>
+      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"16px 20px",borderBottom:"1px solid #f1f5f9",flexShrink:0}}>
+        <span style={{fontWeight:700,fontSize:15,color:"#1e293b"}}>{title}</span>
+        <button onClick={onClose} style={{width:30,height:30,borderRadius:"50%",background:"#f1f5f9",border:"none",cursor:"pointer",fontSize:16,color:"#64748b",fontWeight:700}}>✕</button>
+      </div>
+      <div style={{overflowY:"auto",padding:20,flex:1}}>{children}</div>
+      {footer&&<div style={{padding:"12px 20px",borderTop:"1px solid #f1f5f9",display:"flex",justifyContent:"flex-end",gap:8,flexWrap:"wrap"}}>{footer}</div>}
+    </div>
+  </div>
+);
+
+const SetupModal=({llm,apiKey,onChange,onClose})=>(
+  <Modal title="⚙️ Setup & Configuration" onClose={onClose} footer={<Btn onClick={onClose}>Done</Btn>}>
+    <div style={{marginBottom:18}}>
+      <div style={{fontSize:11,fontWeight:700,color:"#64748b",textTransform:"uppercase",letterSpacing:.8,marginBottom:8}}>Select LLM Provider</div>
+      <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>{[{id:"Claude",emoji:"🟣"},{id:"OpenAI",emoji:"🟢"},{id:"Qwen",emoji:"🟡"}].map(({id,emoji})=><button key={id} onClick={()=>onChange({llm:id})} style={tagSt(llm===id)}>{emoji} {id}</button>)}</div>
+      {llm!=="Claude"&&<div style={{background:"#fffbeb",border:"1px solid #fde68a",borderRadius:9,padding:"7px 11px",fontSize:12,color:"#b45309",marginTop:8}}>⚠️ This demo routes through the Claude API internally.</div>}
+    </div>
+    <INP label="Anthropic API Key" value={apiKey} onChange={v=>onChange({apiKey:v})} placeholder="sk-ant-api03-…"/>
+    <div style={{background:"#f0fdf4",border:"1px solid #bbf7d0",borderRadius:10,padding:"10px 13px",fontSize:12,color:"#15803d"}}>🔒 Your API key is used client-side only — sent directly to api.anthropic.com and never stored.</div>
+  </Modal>
+);
+
+const KnowledgeModal=({results,eI,eS,confidence,numRounds,onClose,onDownload})=>{
+  const{intentYaml,ontologyYaml,relationshipsJson,agentYaml,dagYaml}=buildKnowledgePackage(results,eI,eS,confidence,numRounds);
+  const{entityLabels,trainingCount}=buildGlinerExport(results,eI,eS);
+  const[tab,setTab]=useState("intents");
+  const tabs=[{id:"intents",lbl:"🎯 Intents"},{id:"ontology",lbl:"🧬 Ontology"},{id:"relations",lbl:"🔗 Relations"},{id:"agents",lbl:"🤖 Agents"},{id:"dag",lbl:"🕸️ DAG"},{id:"gliner",lbl:"🏷️ GLiNER"}];
+  const previewContent={intents:intentYaml,ontology:ontologyYaml,relations:JSON.stringify(relationshipsJson,null,2),agents:agentYaml,dag:dagYaml||"",gliner:`# GLiNER Entity Labels (${entityLabels.length} labels)\n\n${entityLabels.join("\n")}\n\n# Training Examples: ${trainingCount}`};
+  return(<Modal title="📦 Knowledge Package Export" onClose={onClose} wide footer={<div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}><span style={{fontSize:11,color:"#94a3b8",flex:1}}>8 files: 4 YAML (incl. DAG) · 1 JSON · GLiNER schema.json · train.jsonl · readme + manifest</span><Btn v="secondary" onClick={onClose}>Cancel</Btn><Btn v="knowledge" onClick={()=>{onDownload();onClose();}}>⬇️ Download Full Knowledge Package</Btn></div>}>
+    <div style={{background:"#1e1b4b",borderRadius:12,padding:"12px 16px",marginBottom:14,display:"flex",flexWrap:"wrap",gap:12}}>{[["8","Files"],["5","YAML"],["2","JSON"],["1","GLiNER JSONL"],[entityLabels.length+"","NER Labels"],[trainingCount+"","Train Examples"]].map(([n,l])=>(<div key={l} style={{color:"#a5b4fc",fontSize:12}}><strong style={{display:"block",fontSize:16,fontWeight:900,color:"#fff"}}>{n}</strong>{l}</div>))}</div>
+    <div style={{display:"flex",gap:4,flexWrap:"wrap",marginBottom:10}}>{tabs.map(t=><button key={t.id} onClick={()=>setTab(t.id)} style={{background:tab===t.id?"#4f46e5":"#f1f5f9",color:tab===t.id?"#fff":"#64748b",border:"none",borderRadius:7,padding:"5px 11px",fontSize:11,fontWeight:700,cursor:"pointer"}}>{t.lbl}</button>)}</div>
+    <pre style={{background:"#0f172a",color:tab==="relations"?"#86efac":tab==="dag"?"#c4b5fd":"#a5b4fc",borderRadius:10,padding:"12px 14px",fontSize:11,lineHeight:1.6,overflow:"auto",maxHeight:260,whiteSpace:"pre-wrap"}}>{(previewContent[tab]||"").slice(0,2000)}{(previewContent[tab]||"").length>2000?"\n\n... [truncated for preview]":""}</pre>
+  </Modal>);
+};
+
+const GlinerModal=({results,eI,eS,onClose,onDownload})=>{
+  const{schema,jsonlLines,entityLabels,trainingCount}=buildGlinerExport(results,eI,eS);
+  const sampleLines=jsonlLines.slice(0,3);
+  return(<Modal title="🤖 GLiNER v2 Export Preview" onClose={onClose} wide footer={<div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}><span style={{fontSize:11,color:"#94a3b8",flex:1}}>3 files: schema.json · train.jsonl · readme.txt</span><Btn v="secondary" onClick={onClose}>Cancel</Btn><Btn v="success" onClick={()=>{onDownload();onClose();}}>⬇️ Download GLiNER Package</Btn></div>}>
+    <div style={{background:"#064e3b",borderRadius:12,padding:"12px 16px",marginBottom:14,display:"flex",flexWrap:"wrap",gap:12}}>{[[entityLabels.length,"Entity Labels"],[trainingCount,"Training Examples"],["3","Files"],["v2.x","GLiNER Target"]].map(([n,l])=>(<div key={l} style={{color:"#6ee7b7",fontSize:12}}><strong style={{display:"block",fontSize:18,fontWeight:900,color:"#fff"}}>{n}</strong>{l}</div>))}</div>
+    <div style={{marginBottom:14}}><div style={{fontWeight:700,fontSize:13,color:"#1e293b",marginBottom:6}}>📋 Entity Labels</div><div style={{display:"flex",flexWrap:"wrap",gap:4,background:"#f8fafc",border:"1px solid #e2e8f0",borderRadius:10,padding:10}}>{entityLabels.map((l,i)=><span key={i} style={{background:"#064e3b",color:"#6ee7b7",borderRadius:6,padding:"2px 8px",fontSize:11,fontWeight:700,fontFamily:"monospace"}}>{l}</span>)}</div></div>
+    <div style={{marginBottom:14}}><div style={{fontWeight:700,fontSize:13,color:"#1e293b",marginBottom:6}}>📄 Training JSONL Sample</div><pre style={{background:"#0f172a",color:"#a5b4fc",borderRadius:10,padding:"12px 14px",fontSize:11,lineHeight:1.7,overflow:"auto",maxHeight:150}}>{sampleLines.map((l,i)=>`// Example ${i+1}\n${l}`).join("\n\n")}</pre></div>
+    <div style={{background:"#fffbeb",border:"1.5px solid #fde68a",borderRadius:11,padding:"10px 13px"}}><div style={{fontWeight:700,color:"#92400e",fontSize:12,marginBottom:5}}>⚠️ Before Fine-Tuning</div><ul style={{fontSize:12,color:"#b45309",paddingLeft:16,lineHeight:1.8}}><li>Verify all span offsets — auto-derived spans may need manual correction</li><li>Expand to 200–500 annotated examples per label before training</li><li>Zero-shot inference (no fine-tuning) is safe to use immediately</li></ul></div>
+  </Modal>);
+};
+
+const GuideModal=({onClose})=>(
+  <Modal title="📘 Magnify v7.4 Usage Guide" onClose={onClose} wide footer={<Btn v="secondary" onClick={onClose}>Close Guide</Btn>}>
+    {[
+      ["🔍 What is Magnify v7.4?","Magnify transforms domain expertise into a structured, reusable AI knowledge repository. v7.4 adds full PDF text extraction via PDF.js — all pages are parsed to plain text and injected into every Claude call (clarification questions, scoring, and all 8 analysis passes)."],
+      ["📕 PDF Text Extraction","Upload any PDF and PDF.js will extract text from every page (up to ~15,000 characters). A green badge shows the page count and extracted character count. The full extracted text is then passed to Claude alongside your problem statements, domain context, and answers — so document content directly shapes entities, intents, ontology, agents, and training data."],
+      ["🔧 Step 1 – Setup","Click ⚙️ Setup to enter your Anthropic API key. Used client-side only."],
+      ["🏭 Step 2 – Industry & Problem","Select your industry, add problem statements, and optionally provide Domain Context — acronyms, named systems, jargon, or background knowledge."],
+      ["❓ Step 3 – Clarifications","Answer checkbox questions and add per-question context. Click 'Score This Round' then 'Generate Analysis' when ready (72%+ confidence recommended)."],
+      ["🕸️ Agent DAG","Interactive topology with execution levels, critical path, and data flow. Click any node to inspect."],
+      ["📊 Quality Scorecard","AI-graded scorecard across 8 weighted dimensions with letter grades (A–F), rationale, and improvement recommendations."],
+      ["🏛️ Org Alignment","Expert organizational change recommendations with expandable Rationale and Success Metrics per change card."],
+      ["✏️ Edit Results","Click any field to edit inline · hover cards for × delete · ＋ buttons to add rows."],
+      ["💾 Exports","Interactive HTML (9-tab standalone) · CSV/JSON/YAML · GLiNER v2 NER package · Full Knowledge Package (8 files)."],
+    ].map(([h,b])=>(<div key={h} style={{marginBottom:20,paddingBottom:20,borderBottom:"1px solid #f1f5f9"}}><div style={{fontWeight:700,color:"#1e293b",marginBottom:6,fontSize:13}}>{h}</div><div style={{fontSize:13,color:"#64748b",whiteSpace:"pre-line",lineHeight:1.7}}>{b}</div></div>))}
+  </Modal>
+);
+
+const ChecklistModal=({data,onClose})=>{
+  const gs=[{k:"essential",label:"🔴 Essential",bg:"#fff1f2",br:"#fecdd3"},{k:"recommended",label:"🟡 Recommended",bg:"#fffbeb",br:"#fde68a"},{k:"optional",label:"🟢 Optional",bg:"#f0fdf4",br:"#bbf7d0"}];
+  return(<Modal title="📋 Enterprise Data Readiness Checklist" onClose={onClose} wide footer={<Btn v="secondary" onClick={onClose}>Close</Btn>}>
+    <p style={{fontSize:12,color:"#64748b",marginBottom:14}}>Address 🔴 Essential items first.</p>
+    {gs.map(g=>{const items=data[g.k]||[];if(!items.length) return null;return(<div key={g.k} style={{marginBottom:18}}><div style={{display:"flex",alignItems:"center",gap:8,marginBottom:6}}><span style={{fontWeight:700,fontSize:13}}>{g.label}</span><Bdg c={g.k==="essential"?"rose":g.k==="recommended"?"amber":"green"}>{items.length}</Bdg></div>{items.map((item,i)=><div key={i} style={{background:g.bg,border:`1.5px solid ${g.br}`,borderRadius:11,padding:"9px 13px",marginBottom:6}}><div style={{fontWeight:700,fontSize:13,color:"#1e293b"}}>{item.name}</div>{item.description&&<div style={{fontSize:12,color:"#64748b",marginTop:2}}>{item.description}</div>}</div>)}</div>);})}
+  </Modal>);
+};
+
+const DetailModal=({title,data,type,onClose})=>{
+  const body=()=>{
+    if(!data||!data.length) return <p style={{color:"#94a3b8",fontSize:13}}>No data yet.</p>;
+    if(type==="entities") return data.map((e,i)=><div key={i} style={ec}><div style={{display:"flex",gap:8,alignItems:"center",marginBottom:3}}><strong style={{fontSize:13}}>{e.name}</strong><Bdg c="sky">{e.type}</Bdg></div><div style={{fontSize:12,color:"#64748b"}}>{e.description}</div>{e.attributes?.length>0&&<div style={{fontSize:11,color:"#4338ca",marginTop:3}}>Attrs: {e.attributes.join(", ")}</div>}</div>);
+    if(type==="relationships") return data.map((r,i)=><div key={i} style={ec}><span style={{fontWeight:700,color:"#4338ca"}}>{r.from}</span><span style={{color:"#94a3b8",margin:"0 6px"}}>—{r.relation}→</span><span style={{fontWeight:700,color:"#15803d"}}>{r.to}</span></div>);
+    if(type==="intents") return data.map((it,i)=><div key={i} style={ec}><strong style={{fontSize:13}}>{it.intent}</strong><div style={{fontSize:12,color:"#64748b"}}>{it.description}</div></div>);
+    if(type==="ontologyClasses") return data.map((c,i)=><div key={i} style={ec}><strong style={{fontSize:13}}>{c.class||c.name}</strong><div style={{fontSize:12,color:"#64748b"}}>{c.description}</div></div>);
+    if(type==="agents") return data.map((a,i)=><div key={i} style={ec}><strong style={{fontSize:13}}>{a.name}</strong><div style={{fontSize:12,color:"#475569"}}>{a.description}</div></div>);
+    return null;
+  };
+  return <Modal title={`${title} (${(data||[]).length})`} onClose={onClose} footer={<Btn v="secondary" onClick={onClose}>Close</Btn>}>{body()}</Modal>;
+};
+
+// ── Confidence Meter ──────────────────────────────────────────────────────────
+const ConfMeter=({score,pd,onStat})=>{
+  const c=cStyle(score);
+  const stats=[{k:"entities",l:"Entities",n:pd?.entities||0,d:pd?.entitiesDetail},{k:"relationships",l:"Relations",n:pd?.relationships||0,d:pd?.relationshipsDetail},{k:"intents",l:"Intents",n:pd?.intents||0,d:pd?.intentsDetail},{k:"ontologyClasses",l:"Ont.Classes",n:pd?.ontologyClasses||0,d:pd?.ontologyClassesDetail},{k:"agents",l:"Agents",n:pd?.agents||0,d:pd?.agentsDetail}];
+  return(<div style={{background:c.bg,border:`1.5px solid ${c.border}`,borderRadius:14,padding:14}}>
+    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:6}}><span style={{fontSize:11,fontWeight:700,color:"#64748b",textTransform:"uppercase",letterSpacing:1}}>Domain Confidence</span><span style={{fontSize:28,fontWeight:900,color:c.text}}>{score}%</span></div>
+    <div style={{background:"#e2e8f0",borderRadius:999,height:11,overflow:"hidden",marginBottom:6}}><div style={{background:c.bar,height:11,borderRadius:999,width:`${score}%`,transition:"width 0.7s ease"}}/></div>
+    <div style={{fontSize:12,fontWeight:700,color:c.text,marginBottom:10}}>{cLabel(score)}</div>
+    <div style={{display:"flex",flexWrap:"wrap",gap:5,paddingTop:10,borderTop:"1px solid rgba(0,0,0,0.07)"}}>
+      {stats.map(({k,l,n,d})=>(<button key={k} onClick={()=>n>0&&onStat&&onStat(k,l,d)} style={{background:n>0?"#fff":"rgba(255,255,255,0.5)",border:n>0?"1.5px solid #e2e8f0":"1.5px solid transparent",borderRadius:8,padding:"4px 9px",fontSize:11,fontWeight:700,cursor:n>0?"pointer":"default",display:"inline-flex",alignItems:"center",gap:5}}><span style={{width:7,height:7,borderRadius:"50%",background:n>0?"#22c55e":"#cbd5e1",display:"inline-block"}}/><span style={{color:"#64748b"}}>{l}:</span><span style={{color:n>0?"#4338ca":"#94a3b8",textDecoration:n>0?"underline":"none",fontWeight:700}}>{n}</span>{n>0&&<span style={{color:"#cbd5e1",fontSize:9}}>↗</span>}</button>))}
+    </div>
+  </div>);
+};
+
+const StepBar=({cur})=>(
+  <div style={{display:"flex",alignItems:"center",gap:4,overflowX:"auto",paddingBottom:2}}>
+    {["Setup","Industry","Clarifications","Results"].map((name,i)=>{const done=i<cur,active=i===cur;return(<Fragment key={name}><div style={{display:"flex",alignItems:"center",gap:5,flexShrink:0}}><div style={{width:24,height:24,borderRadius:"50%",background:done||active?"#4f46e5":"#e2e8f0",color:done||active?"#fff":"#94a3b8",display:"flex",alignItems:"center",justifyContent:"center",fontSize:11,fontWeight:700,outline:active?"3px solid #c7d2fe":"none"}}>{done?"✓":i+1}</div><span style={{fontSize:12,fontWeight:active?700:400,color:active?"#818cf8":"#64748b",whiteSpace:"nowrap"}}>{name}</span></div>{i<3&&<div style={{width:20,height:2,background:done?"#6366f1":"#e2e8f0",flexShrink:0}}/>}</Fragment>);})}
+  </div>
+);
+
+// ── Quality Scorecard ─────────────────────────────────────────────────────────
+const ScorecardBarRow=({dim,index})=>{
+  const[visible,setVisible]=useState(false);
+  const pct=Math.round((dim.score/dim.maxScore)*100);
+  const g=scoreToGrade(pct);
+  const gc=GRADE_COLOR[g]||GRADE_COLOR.C;
+  const[expanded,setExpanded]=useState(false);
+  useEffect(()=>{const t=setTimeout(()=>setVisible(true),index*80);return()=>clearTimeout(t);},[index]);
+  return(
+    <div className="scorecard-row" style={{border:`1px solid ${gc.border}`,borderRadius:13,padding:"13px 16px",background:"#fff",marginBottom:9,opacity:visible?1:0,transition:"opacity 0.4s ease"}}>
+      <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:8,cursor:"pointer"}} onClick={()=>setExpanded(!expanded)}>
+        <span style={{fontSize:18,flexShrink:0}}>{dim.icon||"📌"}</span>
+        <div style={{flex:1}}>
+          <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",marginBottom:4}}>
+            <strong style={{fontSize:13,color:"#1e293b"}}>{dim.name}</strong>
+            <span style={{background:gc.bg,color:gc.fg,border:`1px solid ${gc.border}`,borderRadius:999,padding:"2px 10px",fontSize:12,fontWeight:800}}>{g}</span>
+            <span style={{fontSize:12,color:"#64748b",fontWeight:600}}>{dim.score}/{dim.maxScore}</span>
+            <span style={{fontSize:10,color:"#94a3b8",marginLeft:"auto"}}>{expanded?"▲ hide":"▼ details"}</span>
+          </div>
+          <div style={{display:"flex",gap:6,alignItems:"center"}}>
+            <div style={{flex:1,background:"#e2e8f0",borderRadius:999,height:8,overflow:"hidden"}}>
+              <div style={{background:gc.fg,height:8,borderRadius:999,width:`${pct}%`,transition:"width 1.2s cubic-bezier(.4,0,.2,1)"}}/>
+            </div>
+            <span style={{fontSize:11,fontWeight:700,color:gc.fg,minWidth:32,textAlign:"right"}}>{pct}%</span>
+          </div>
+        </div>
+      </div>
+      {expanded&&(
+        <div style={{marginTop:8,paddingTop:10,borderTop:"1px solid #f1f5f9",animation:"fadeIn 0.2s ease"}}>
+          <div style={{fontSize:12,color:"#475569",lineHeight:1.65,marginBottom:8}}>{dim.rationale}</div>
+          {(dim.recommendations||[]).length>0&&(
+            <div>
+              <div style={{fontSize:11,fontWeight:700,color:"#64748b",marginBottom:4,textTransform:"uppercase",letterSpacing:.6}}>Improvement Recommendations</div>
+              <ul style={{margin:0,paddingLeft:16}}>
+                {dim.recommendations.map((rec,ri)=><li key={ri} style={{fontSize:12,color:"#334155",marginBottom:3,lineHeight:1.5}}>{rec}</li>)}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
+const ResSC=({r})=>{
+  const sc=r?.qualityScorecard;
+  if(!sc||!sc.overallScore){return(<div style={{textAlign:"center",padding:40,color:"#94a3b8"}}><div style={{fontSize:32,marginBottom:8}}>📊</div><div style={{fontSize:14,fontWeight:700,color:"#475569",marginBottom:4}}>Quality Scorecard not yet generated</div><div style={{fontSize:12}}>This tab is populated during Generate Analysis.</div></div>);}
+  const og=scoreToGrade(sc.overallScore);
+  const gc=GRADE_COLOR[og]||GRADE_COLOR.C;
+  const dims=sc.dimensions||[];
+  return(
+    <div>
+      <div style={{background:"linear-gradient(135deg,#1e1b4b,#312e81)",borderRadius:16,padding:20,marginBottom:16,display:"flex",alignItems:"center",gap:20,flexWrap:"wrap"}}>
+        <div style={{textAlign:"center",flexShrink:0,background:"rgba(255,255,255,0.08)",borderRadius:14,padding:"14px 20px",border:"1px solid rgba(255,255,255,0.12)"}}>
+          <div style={{fontSize:52,fontWeight:900,color:"#fff",lineHeight:1}}>{og}</div>
+          <div style={{fontSize:12,color:"#a5b4fc",marginTop:2,fontWeight:600}}>{overallGradeLabel(og)}</div>
+          <div style={{fontSize:24,fontWeight:800,color:"#e2e8f0",marginTop:4}}>{sc.overallScore}<span style={{fontSize:14,color:"#a5b4fc"}}>/100</span></div>
+        </div>
+        <div style={{flex:1,minWidth:200}}>
+          <div style={{fontSize:14,fontWeight:700,color:"#a5b4fc",marginBottom:6}}>📊 Repository Quality Scorecard</div>
+          <div style={{fontSize:13,color:"#cbd5e1",lineHeight:1.7}}>{sc.summary}</div>
+        </div>
+      </div>
+      <div style={{fontSize:13,fontWeight:700,color:"#475569",marginBottom:10}}>Dimension Scores — click to expand</div>
+      {dims.map((dim,i)=><ScorecardBarRow key={dim.name} dim={dim} index={i}/>)}
+      {(sc.strengthsSummary||sc.gapsSummary)&&(
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginTop:12}}>
+          {sc.strengthsSummary&&<div style={{background:"#f0fdf4",border:"1px solid #86efac",borderRadius:13,padding:14}}><div style={{fontSize:12,fontWeight:700,color:"#15803d",marginBottom:6}}>✅ Strengths</div><div style={{fontSize:12,color:"#166534",lineHeight:1.65}}>{sc.strengthsSummary}</div></div>}
+          {sc.gapsSummary&&<div style={{background:"#fff1f2",border:"1px solid #fecdd3",borderRadius:13,padding:14}}><div style={{fontSize:12,fontWeight:700,color:"#be123c",marginBottom:6}}>🔧 Priority Gaps</div><div style={{fontSize:12,color:"#9f1239",lineHeight:1.65}}>{sc.gapsSummary}</div></div>}
+        </div>
+      )}
+    </div>
+  );
+};
+
+// ── Context Tab ───────────────────────────────────────────────────────────────
+const ResCtx=({eI,eS,confidence,clarRounds,problems,domainContext,docs,hfDatasets})=>{
+  return <div>
+    <div style={{background:"#f8fafc",border:"1px solid #e2e8f0",borderRadius:13,padding:16,marginBottom:14}}>
+      <div style={{fontWeight:700,color:"#1e293b",fontSize:14,marginBottom:10}}>🏭 Project Overview</div>
+      <table style={{width:"100%",borderCollapse:"collapse",fontSize:13}}>
+        {[["Industry",eI],["Sub-Industry",eS],["Confidence",confidence+"%"],["Rounds",clarRounds.length],["Version","Magnify v7.4"],["Generated",new Date().toLocaleString()]].map(([k,v],i)=>(
+          <tr key={k} style={{background:i%2===1?"#f1f5f9":"transparent"}}>
+            <td style={{padding:"5px 10px",color:"#64748b",fontWeight:600,width:140}}>{k}</td>
+            <td style={{padding:"5px 10px",color:"#1e293b",fontWeight:k==="Confidence"?700:400}}>{v}</td>
+          </tr>
+        ))}
+      </table>
+    </div>
+    <div style={{background:"#f8fafc",border:"1px solid #e2e8f0",borderRadius:13,padding:16,marginBottom:14}}>
+      <div style={{fontWeight:700,color:"#1e293b",fontSize:14,marginBottom:10}}>📝 Problem Statements</div>
+      {problems.filter(Boolean).map((p,i)=>(
+        <div key={i} style={{display:"flex",gap:10,alignItems:"flex-start",marginBottom:9,padding:"10px 13px",background:"#fff",border:"1px solid #e2e8f0",borderLeft:"4px solid #6366f1",borderRadius:9}}>
+          <span style={{fontWeight:700,color:"#6366f1",minWidth:20}}>{i+1}</span>
+          <span style={{fontSize:13,color:"#334155",lineHeight:1.6}}>{p}</span>
+        </div>
+      ))}
+    </div>
+    {domainContext&&domainContext.trim()&&(<div style={{background:"#f5f3ff",border:"1px solid #ddd6fe",borderRadius:13,padding:14,marginBottom:14}}><div style={{fontWeight:700,color:"#6d28d9",fontSize:13,marginBottom:8}}>🧭 Domain Context</div><div style={{fontSize:13,color:"#4c1d95",lineHeight:1.7,whiteSpace:"pre-wrap"}}>{domainContext}</div></div>)}
+    {docs&&docs.length>0&&(
+      <div style={{background:"#f0fdf4",border:"1px solid #bbf7d0",borderRadius:13,padding:14,marginBottom:14}}>
+        <div style={{fontWeight:700,color:"#15803d",fontSize:13,marginBottom:8}}>📎 Context Documents ({docs.length})</div>
+        {docs.map((d,i)=>(
+          <div key={i} style={{display:"flex",alignItems:"center",gap:8,fontSize:12,color:"#166534",marginBottom:4,padding:"5px 8px",background:"#fff",borderRadius:8,border:"1px solid #bbf7d0"}}>
+            <span>{getDocIcon(d.type)}</span>
+            <span style={{fontWeight:600}}>{d.name}</span>
+            {d.type==="pdf"&&d.pdfPages&&<span style={{color:"#15803d",background:"#dcfce7",borderRadius:4,padding:"1px 6px",fontSize:11}}>{d.pdfPages} pages · {Math.round(d.text.length/1000)}k chars extracted</span>}
+            {d.type==="pdf"&&d.pdfError&&<span style={{color:"#f43f5e",fontSize:11}}>⚠️ extraction failed</span>}
+            {d.type!=="pdf"&&<span style={{color:"#94a3b8",fontSize:11}}>{Math.round(d.text.length/1000)}k chars</span>}
+          </div>
+        ))}
+      </div>
+    )}
+    {clarRounds.map((r,ri)=>(
+      <div key={ri} style={{background:"#f8fafc",border:"1px solid #e2e8f0",borderRadius:13,padding:16,marginBottom:12}}>
+        <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:12}}><div style={{background:"#4f46e5",color:"#fff",borderRadius:"50%",width:28,height:28,display:"flex",alignItems:"center",justifyContent:"center",fontWeight:700,fontSize:13,flexShrink:0}}>{ri+1}</div><div style={{fontWeight:700,color:"#1e293b",fontSize:14}}>Round {ri+1} Clarifications</div><Bdg c="green">{(r.questions||[]).filter(q=>(r.answers[q.id]||[]).length>0).length}/{(r.questions||[]).length} answered</Bdg></div>
+        {(r.questions||[]).map((q,qi)=>{const selected=r.answers[q.id]||[];const extra=r.extras[q.id]||"";return(
+          <div key={q.id} style={{border:"1px solid #e2e8f0",borderRadius:10,padding:12,marginBottom:10,background:"#fff"}}>
+            <div style={{fontWeight:700,fontSize:13,color:"#1e293b",marginBottom:8}}>{qi+1}. {q.question}</div>
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:5,marginBottom:6}}>{(q.options||[]).map((opt,oi)=>{const checked=selected.includes(opt);return(<div key={oi} style={{display:"flex",alignItems:"flex-start",gap:6,padding:"6px 9px",borderRadius:7,border:`1.5px solid ${checked?"#6366f1":"#e2e8f0"}`,background:checked?"#eef2ff":"#f8fafc"}}><span style={{color:checked?"#6366f1":"#cbd5e1",fontWeight:700,fontSize:13,flexShrink:0}}>{checked?"✓":"○"}</span><span style={{fontSize:12,color:checked?"#4338ca":"#94a3b8",fontWeight:checked?700:400}}>{opt}</span></div>);})}</div>
+            {extra&&<div style={{background:"#f8fafc",borderRadius:7,padding:"7px 10px",fontSize:12,color:"#475569",borderLeft:"3px solid #c7d2fe"}}><em>Context:</em> {extra}</div>}
+          </div>
+        );})}
+      </div>
+    ))}
+  </div>;
+};
+
+// ── Editable Result Renderers ─────────────────────────────────────────────────
+const ResE=({r,onUpdate})=>{
+  if(!r) return null;
+  const ents=r.entities?.entities||[];const rels=r.entities?.relationships||[];
+  const updE=(i,f,v)=>{const n=[...ents];n[i]={...n[i],[f]:v};onUpdate({...r,entities:{...r.entities,entities:n}});};
+  const updR=(i,f,v)=>{const n=[...rels];n[i]={...n[i],[f]:v};onUpdate({...r,entities:{...r.entities,relationships:n}});};
+  const delE=i=>onUpdate({...r,entities:{...r.entities,entities:ents.filter((_,j)=>j!==i)}});
+  const delR=i=>onUpdate({...r,entities:{...r.entities,relationships:rels.filter((_,j)=>j!==i)}});
+  const addE=()=>onUpdate({...r,entities:{...r.entities,entities:[...ents,{name:"New Entity",type:"Core",description:"Description",attributes:[]}]}});
+  const addR=()=>onUpdate({...r,entities:{...r.entities,relationships:[...rels,{from:"Entity A",to:"Entity B",relation:"relates to",cardinality:"1:N",description:""}]}});
+  return <>
+    <div style={{fontWeight:700,color:"#1e293b",marginBottom:8}}>Entities ({ents.length})</div>
+    {ents.map((e,i)=>(<div key={i} className="item-card" style={{...ec,position:"relative"}}><button className="del-btn" onClick={()=>delE(i)}>×</button><div style={{display:"flex",gap:8,alignItems:"flex-start",marginBottom:4}}><EF value={e.name} onChange={v=>updE(i,"name",v)} style={{fontWeight:700,fontSize:13,maxWidth:180}}/><div className="edit-badge"><input value={e.type||""} onChange={ev=>updE(i,"type",ev.target.value)} style={{color:"#0369a1"}}/></div></div><EF value={e.description} onChange={v=>updE(i,"description",v)} multiline style={{fontSize:12,color:"#64748b"}}/><div style={{marginTop:4,display:"flex",alignItems:"center",gap:5}}><span style={{fontSize:10,color:"#94a3b8",flexShrink:0}}>Attrs:</span><EditTagList items={e.attributes} onChange={v=>updE(i,"attributes",v)} color="indigo"/></div></div>))}
+    <button className="add-row-btn" onClick={addE}>＋ Add Entity</button>
+    <div style={{fontWeight:700,color:"#1e293b",margin:"16px 0 8px"}}>Relationships ({rels.length})</div>
+    {rels.map((rel,i)=>(<div key={i} className="item-card" style={{...ec,position:"relative"}}><button className="del-btn" onClick={()=>delR(i)}>×</button><div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap",marginBottom:4}}><EF value={rel.from} onChange={v=>updR(i,"from",v)} style={{fontWeight:700,color:"#4338ca",maxWidth:120}}/><span style={{color:"#94a3b8",fontSize:12}}>—</span><EF value={rel.relation} onChange={v=>updR(i,"relation",v)} style={{color:"#475569",maxWidth:120}}/><span style={{color:"#94a3b8",fontSize:12}}>→</span><EF value={rel.to} onChange={v=>updR(i,"to",v)} style={{fontWeight:700,color:"#15803d",maxWidth:120}}/><div className="edit-badge"><input value={rel.cardinality||""} onChange={ev=>updR(i,"cardinality",ev.target.value)} style={{color:"#b45309"}}/></div></div><EF value={rel.description} onChange={v=>updR(i,"description",v)} style={{fontSize:11,color:"#94a3b8"}}/></div>))}
+    <button className="add-row-btn" onClick={addR}>＋ Add Relationship</button>
+  </>;
+};
+
+const ResI=({r,onUpdate})=>{
+  const intents=r?.intents?.intents||[];
+  const updI=(i,f,v)=>{const n=[...intents];n[i]={...n[i],[f]:v};onUpdate({...r,intents:{...r.intents,intents:n}});};
+  const delI=i=>onUpdate({...r,intents:{...r.intents,intents:intents.filter((_,j)=>j!==i)}});
+  const addI=()=>onUpdate({...r,intents:{...r.intents,intents:[...intents,{intent:"NewIntent",category:"General",subCategory:"",description:"",exampleUtterances:[],slots:[]}]}});
+  const cats=[...new Set(intents.map(i=>i.category))];
+  return <>{cats.map(cat=>(<div key={cat} style={{marginBottom:14}}><div style={{display:"flex",alignItems:"center",gap:8,marginBottom:8}}><span style={{fontWeight:700,color:"#1e293b"}}>{cat}</span><Bdg>{intents.filter(i=>i.category===cat).length}</Bdg></div>{intents.map((it,idx)=>it.category!==cat?null:(<div key={idx} className="item-card" style={{...ec,position:"relative"}}><button className="del-btn" onClick={()=>delI(idx)}>×</button><div style={{display:"flex",gap:6,flexWrap:"wrap",alignItems:"center",marginBottom:4}}><EF value={it.intent} onChange={v=>updI(idx,"intent",v)} style={{fontWeight:700,fontSize:13,maxWidth:160}}/><div className="edit-badge"><input value={it.category||""} onChange={ev=>updI(idx,"category",ev.target.value)} style={{color:"#4338ca"}}/></div><div className="edit-badge"><input value={it.subCategory||""} onChange={ev=>updI(idx,"subCategory",ev.target.value)} style={{color:"#15803d"}}/></div></div><EF value={it.description} onChange={v=>updI(idx,"description",v)} multiline style={{fontSize:12,color:"#64748b"}}/><div style={{marginTop:4,display:"flex",alignItems:"center",gap:5,flexWrap:"wrap"}}><span style={{fontSize:10,color:"#94a3b8",flexShrink:0}}>Utterances:</span><EditTagList items={it.exampleUtterances} onChange={v=>updI(idx,"exampleUtterances",v)} color="slate"/></div><div style={{marginTop:4,display:"flex",alignItems:"center",gap:5}}><span style={{fontSize:10,color:"#94a3b8",flexShrink:0}}>Slots:</span><EditTagList items={it.slots} onChange={v=>updI(idx,"slots",v)} color="indigo"/></div></div>))}</div>))}
+  <button className="add-row-btn" onClick={addI}>＋ Add Intent</button></>;
+};
+
+const ResO=({r,onUpdate})=>{
+  const onto=r?.ontology?.ontology;if(!onto) return null;
+  const classes=onto.classes||[],axioms=onto.axioms||[];
+  const updC=(i,f,v)=>{const n=[...classes];n[i]={...n[i],[f]:v};onUpdate({...r,ontology:{...r.ontology,ontology:{...onto,classes:n}}});};
+  const delC=i=>onUpdate({...r,ontology:{...r.ontology,ontology:{...onto,classes:classes.filter((_,j)=>j!==i)}}});
+  const addC=()=>onUpdate({...r,ontology:{...r.ontology,ontology:{...onto,classes:[...classes,{class:"NewClass",parent:"Thing",properties:[],description:""}]}}});
+  const updA=(i,v)=>{const n=[...axioms];n[i]=v;onUpdate({...r,ontology:{...r.ontology,ontology:{...onto,axioms:n}}});};
+  const delA=i=>onUpdate({...r,ontology:{...r.ontology,ontology:{...onto,axioms:axioms.filter((_,j)=>j!==i)}}});
+  const addA=()=>onUpdate({...r,ontology:{...r.ontology,ontology:{...onto,axioms:[...axioms,"New axiom"]}}});
+  return <>
+    <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:10}}><strong>Domain:</strong><Bdg c="indigo">{onto.domain}</Bdg></div>
+    <div style={{fontWeight:700,color:"#1e293b",marginBottom:8}}>Classes ({classes.length})</div>
+    {classes.map((c,i)=>(<div key={i} className="item-card" style={{...ec,position:"relative"}}><button className="del-btn" onClick={()=>delC(i)}>×</button><div style={{display:"flex",gap:8,alignItems:"center",marginBottom:4}}><EF value={c.class} onChange={v=>updC(i,"class",v)} style={{fontWeight:700,fontSize:13,maxWidth:150}}/><span style={{fontSize:11,color:"#94a3b8",flexShrink:0}}>extends</span><EF value={c.parent} onChange={v=>updC(i,"parent",v)} style={{fontSize:11,color:"#94a3b4",maxWidth:120}}/></div><EF value={c.description} onChange={v=>updC(i,"description",v)} multiline style={{fontSize:12,color:"#64748b"}}/><div style={{marginTop:4,display:"flex",alignItems:"center",gap:5}}><span style={{fontSize:10,color:"#94a3b8",flexShrink:0}}>Props:</span><EditTagList items={c.properties} onChange={v=>updC(i,"properties",v)} color="indigo"/></div></div>))}
+    <button className="add-row-btn" onClick={addC}>＋ Add Class</button>
+    <div style={{fontWeight:700,color:"#1e293b",margin:"14px 0 8px"}}>Axioms ({axioms.length})</div>
+    {axioms.map((a,i)=>(<div key={i} className="item-card" style={{...ec,fontSize:12,color:"#475569",display:"flex",gap:6,alignItems:"flex-start",position:"relative"}}><button className="del-btn" onClick={()=>delA(i)}>×</button><span style={{color:"#94a3b8",flexShrink:0}}>•</span><EF value={a} onChange={v=>updA(i,v)} style={{flex:1}}/></div>))}
+    <button className="add-row-btn" onClick={addA}>＋ Add Axiom</button>
+  </>;
+};
+
+const ResT=({r,onUpdate})=>{
+  const td=r?.training?.trainingData||[];
+  const updT=(i,f,v)=>{const n=[...td];n[i]={...n[i],[f]:v};onUpdate({...r,training:{...r.training,trainingData:n}});};
+  const delT=i=>onUpdate({...r,training:{...r.training,trainingData:td.filter((_,j)=>j!==i)}});
+  const addT=()=>onUpdate({...r,training:{...r.training,trainingData:[...td,{text:"New training example",intent:"Intent",entities:[],label:"",confidence:0.9,notes:""}]}});
+  return <>{td.map((t,i)=>(<div key={i} className="item-card" style={{...ec,position:"relative"}}><button className="del-btn" onClick={()=>delT(i)}>×</button><div style={{display:"flex",justifyContent:"space-between",gap:8,marginBottom:5,alignItems:"flex-start"}}><EF value={t.text} onChange={v=>updT(i,"text",v)} multiline style={{fontSize:13,fontWeight:600,color:"#1e293b",flex:1}}/><div className="edit-badge" style={{flexShrink:0}}><input value={Math.round((t.confidence||0.9)*100)+"%"} onChange={ev=>{const n=parseFloat(ev.target.value.replace("%",""));if(!isNaN(n))updT(i,"confidence",n>1?n/100:n);}} style={{color:"#15803d",width:38}}/></div></div><div style={{display:"flex",flexWrap:"wrap",gap:4,marginBottom:4}}><div className="edit-badge"><input value={t.intent||""} onChange={ev=>updT(i,"intent",ev.target.value)} style={{color:"#4338ca"}}/></div><div className="edit-badge"><input value={t.label||""} onChange={ev=>updT(i,"label",ev.target.value)} style={{color:"#b45309"}}/></div></div><EF value={t.notes} onChange={v=>updT(i,"notes",v)} style={{fontSize:11,color:"#94a3b8"}}/></div>))}
+  <button className="add-row-btn" onClick={addT}>＋ Add Training Example</button></>;
+};
+
+const ResA=({r,onUpdate})=>{
+  if(!r) return null;
+  const ag=r.agents||{};
+  const agents=ag.agents||[];
+  const orch=ag.orchestration||{};
+  if(agents.length===0&&!orch.pattern&&!(orch.flow||[]).length){
+    return(<div style={{textAlign:"center",padding:40,color:"#94a3b8"}}><div style={{fontSize:32,marginBottom:8}}>🤖</div><div style={{fontSize:14,fontWeight:700,color:"#475569",marginBottom:4}}>No agents generated</div><div style={{fontSize:12,marginBottom:16}}>Use ＋ Add Agent below to create agents manually, or re-run Generate Analysis.</div><button className="add-row-btn" style={{maxWidth:200,margin:"0 auto"}} onClick={()=>onUpdate({...r,agents:{...ag,agents:[...agents,{name:"NewAgent",role:"Orchestrator",llmNeeded:"Mid-size LLM (reasoning)",tools:[],inputFrom:[],outputTo:[],description:""}]}})}>＋ Add Agent</button></div>);
+  }
+  const updAg=(i,f,v)=>{const n=[...agents];n[i]={...n[i],[f]:v};onUpdate({...r,agents:{...r.agents,agents:n}});};
+  const delAg=i=>onUpdate({...r,agents:{...r.agents,agents:agents.filter((_,j)=>j!==i)}});
+  const addAg=()=>onUpdate({...r,agents:{...r.agents,agents:[...agents,{name:"NewAgent",role:"",llmNeeded:"Mid-size LLM (reasoning)",tools:[],inputFrom:[],outputTo:[],description:""}]}});
+  const updFlow=(i,v)=>{const n=[...(orch.flow||[])];n[i]=v;onUpdate({...r,agents:{...r.agents,orchestration:{...orch,flow:n}}});};
+  const delFlow=i=>onUpdate({...r,agents:{...r.agents,orchestration:{...orch,flow:(orch.flow||[]).filter((_,j)=>j!==i)}}});
+  const addFlow=()=>onUpdate({...r,agents:{...r.agents,orchestration:{...orch,flow:[...(orch.flow||[]),"New step"]}}});
+  return <>
+    <div style={{fontWeight:700,color:"#1e293b",marginBottom:8}}>Agent Roster ({agents.length})</div>
+    {agents.map((a,i)=>(<div key={i} className="item-card" style={{...ec,background:"#eef2ff",border:"1px solid #c7d2fe",position:"relative"}}><button className="del-btn" onClick={()=>delAg(i)}>×</button><div style={{display:"flex",gap:8,alignItems:"center",marginBottom:4}}><EF value={a.name} onChange={v=>updAg(i,"name",v)} style={{fontWeight:700,fontSize:13,color:"#3730a3",maxWidth:160}}/><div className="edit-badge"><input value={a.llmNeeded||""} onChange={ev=>updAg(i,"llmNeeded",ev.target.value)} style={{color:"#0369a1"}}/></div></div><EF value={a.description} onChange={v=>updAg(i,"description",v)} multiline style={{fontSize:12,color:"#475569"}}/><div style={{display:"flex",flexWrap:"wrap",gap:4,fontSize:11,marginTop:5}}><span style={{color:"#94a3b8",flexShrink:0,alignSelf:"center"}}>From:</span><EditTagList items={a.inputFrom} onChange={v=>updAg(i,"inputFrom",v)} color="slate"/><span style={{color:"#94a3b8",flexShrink:0,alignSelf:"center",marginLeft:4}}>To:</span><EditTagList items={a.outputTo} onChange={v=>updAg(i,"outputTo",v)} color="green"/></div><div style={{display:"flex",alignItems:"center",gap:5,marginTop:4}}><span style={{fontSize:10,color:"#94a3b8",flexShrink:0}}>Tools:</span><EditTagList items={a.tools} onChange={v=>updAg(i,"tools",v)} color="indigo"/></div></div>))}
+    <button className="add-row-btn" onClick={addAg}>＋ Add Agent</button>
+    <div style={{...ec,marginTop:12}}>
+      <div style={{display:"flex",gap:8,alignItems:"center",marginBottom:6}}><strong>Orchestration</strong><div className="edit-badge"><input value={orch.pattern||""} onChange={ev=>onUpdate({...r,agents:{...r.agents,orchestration:{...orch,pattern:ev.target.value}}})} style={{color:"#b45309"}}/></div></div>
+      <EF value={orch.description} onChange={v=>onUpdate({...r,agents:{...r.agents,orchestration:{...orch,description:v}}})} multiline style={{fontSize:12,color:"#64748b",marginBottom:8}}/>
+      <div style={{fontWeight:600,fontSize:12,color:"#475569",marginBottom:5}}>Flow steps ({(orch.flow||[]).length}):</div>
+      <ol style={{margin:0,padding:0,listStyle:"none"}}>
+        {(orch.flow||[]).map((fl,i)=>{const flStr=typeof fl==="object"&&fl!==null?(fl.step||fl.description||fl.action||fl.text||JSON.stringify(fl)):String(fl||"");return(<li key={i} className="item-card" style={{display:"flex",alignItems:"flex-start",gap:7,marginBottom:5,position:"relative"}}><button className="del-btn" style={{top:0,right:0}} onClick={()=>delFlow(i)}>×</button><span style={{minWidth:20,height:20,borderRadius:"50%",background:"#4f46e5",color:"#fff",display:"inline-flex",alignItems:"center",justifyContent:"center",fontSize:10,fontWeight:700,flexShrink:0}}>{i+1}</span><EF value={flStr} onChange={v=>updFlow(i,v)} style={{fontSize:12,color:"#475569",flex:1}}/></li>);})}
+      </ol>
+      <button className="add-row-btn" onClick={addFlow} style={{marginTop:4}}>＋ Add Flow Step</button>
+    </div>
+  </>;
+};
+
+// ── Org Alignment ─────────────────────────────────────────────────────────────
+const PRIO_COLORS={Critical:{bg:"#fee2e2",fg:"#991b1b",border:"#fecaca"},High:{bg:"#fff7ed",fg:"#9a3412",border:"#fed7aa"},Medium:{bg:"#fef9c3",fg:"#854d0e",border:"#fde68a"},Low:{bg:"#f0fdf4",fg:"#166634",border:"#bbf7d0"}};
+const ResOrgAlign=({r,onUpdate})=>{
+  const oa=r?.orgAlignment||{};
+  const changes=oa.changes||[];const roadmap=oa.roadmap||[];
+  const updChange=(i,f,v)=>{const n=[...changes];n[i]={...n[i],[f]:v};onUpdate({...r,orgAlignment:{...oa,changes:n}});};
+  const delChange=i=>onUpdate({...r,orgAlignment:{...oa,changes:changes.filter((_,j)=>j!==i)}});
+  const addChange=()=>onUpdate({...r,orgAlignment:{...oa,changes:[...changes,{area:"New Area",icon:"🏛️",priority:"Medium",timeframe:"6–12 months",description:"Describe the change needed…",rationale:"Why this change is necessary.",successMetrics:["Define metric"]}]}});
+  const updMetric=(ci,mi,v)=>{const nc=[...changes];const nm=[...(nc[ci].successMetrics||[])];nm[mi]=v;nc[ci]={...nc[ci],successMetrics:nm};onUpdate({...r,orgAlignment:{...oa,changes:nc}});};
+  const delMetric=(ci,mi)=>{const nc=[...changes];nc[ci]={...nc[ci],successMetrics:(nc[ci].successMetrics||[]).filter((_,j)=>j!==mi)};onUpdate({...r,orgAlignment:{...oa,changes:nc}});};
+  const addMetric=ci=>{const nc=[...changes];nc[ci]={...nc[ci],successMetrics:[...(nc[ci].successMetrics||[]),"New metric"]};onUpdate({...r,orgAlignment:{...oa,changes:nc}});};
+  if(!oa.executiveSummary&&!changes.length){return <div style={{textAlign:"center",padding:40,color:"#94a3b8"}}><div style={{fontSize:32,marginBottom:8}}>🏛️</div><div style={{fontSize:14,fontWeight:700,color:"#475569"}}>Org Alignment not yet generated</div></div>;}
+  return <>
+    {oa.executiveSummary&&(<div style={{background:"linear-gradient(135deg,#1e1b4b,#312e81)",borderRadius:14,padding:18,marginBottom:14}}><div style={{fontSize:13,fontWeight:700,color:"#a5b4fc",marginBottom:8}}>📋 Executive Summary</div><EF value={oa.executiveSummary} onChange={v=>onUpdate({...r,orgAlignment:{...oa,executiveSummary:v}})} multiline style={{fontSize:13,color:"#e2e8f0",lineHeight:1.75,background:"transparent"}}/></div>)}
+    <div style={{fontWeight:700,color:"#1e293b",marginBottom:8}}>Recommended Changes ({changes.length})</div>
+    {changes.map((c,i)=>{const pc=PRIO_COLORS[c.priority]||PRIO_COLORS.Medium;const[exp,setExp]=useState(false);return(
+      <div key={i} className="item-card" style={{border:`1px solid ${pc.border}`,borderRadius:13,padding:"13px 16px",background:"#fff",marginBottom:10,position:"relative"}}>
+        <button className="del-btn" onClick={()=>delChange(i)}>×</button>
+        <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:8,flexWrap:"wrap"}}><EF value={c.icon||"🏛️"} onChange={v=>updChange(i,"icon",v)} style={{fontSize:18,width:32,textAlign:"center"}}/><EF value={c.area} onChange={v=>updChange(i,"area",v)} style={{fontWeight:700,fontSize:14,color:"#1e293b",maxWidth:200}}/><select value={c.priority||"Medium"} onChange={ev=>updChange(i,"priority",ev.target.value)} style={{border:`1.5px solid ${pc.border}`,borderRadius:999,padding:"2px 9px",fontSize:11,fontWeight:700,background:pc.bg,color:pc.fg,cursor:"pointer",outline:"none"}}>{["Critical","High","Medium","Low"].map(p=><option key={p}>{p}</option>)}</select></div>
+        <EF value={c.description} onChange={v=>updChange(i,"description",v)} multiline style={{fontSize:13,color:"#334155",lineHeight:1.65,marginBottom:8}}/>
+        <button onClick={()=>setExp(!exp)} style={{background:"#f1f5f9",border:"none",borderRadius:8,padding:"4px 11px",fontSize:11,fontWeight:700,color:"#475569",cursor:"pointer",marginBottom:exp?8:0}}>{exp?"▲ hide details":"▼ show details (rationale & metrics)"}</button>
+        {exp&&<>
+          <div style={{background:"#f8fafc",borderRadius:8,padding:"7px 10px",marginBottom:8,borderLeft:"3px solid #c7d2fe"}}><div style={{fontSize:10,fontWeight:700,color:"#64748b",marginBottom:3}}>RATIONALE</div><EF value={c.rationale} onChange={v=>updChange(i,"rationale",v)} multiline style={{fontSize:12,color:"#475569"}}/></div>
+          <div><div style={{fontSize:10,fontWeight:700,color:"#64748b",marginBottom:4}}>SUCCESS METRICS</div>{(c.successMetrics||[]).map((m,mi)=>(<div key={mi} className="item-card" style={{display:"flex",gap:6,alignItems:"flex-start",marginBottom:4,position:"relative"}}><button className="del-btn" style={{top:0,right:0,width:18,height:18,fontSize:10}} onClick={()=>delMetric(i,mi)}>×</button><span style={{color:"#94a3b8",fontSize:11,flexShrink:0,marginTop:2}}>•</span><EF value={m} onChange={v=>updMetric(i,mi,v)} style={{fontSize:12,color:"#475569",flex:1}}/></div>))}<button onClick={()=>addMetric(i)} style={{background:"none",border:"none",cursor:"pointer",fontSize:11,color:"#6366f1",fontWeight:700,padding:"2px 0"}}>＋ Add metric</button></div>
+        </>}
+      </div>
+    );})}
+    <button className="add-row-btn" onClick={addChange}>＋ Add Org Change</button>
+  </>;
+};
+
+// ── HF Dataset Panel ──────────────────────────────────────────────────────────
+const HFPanel=({hfDatasets,onAdd,onRemove,hfLoading,hfError,onSetError})=>{
+  const[dsId,setDsId]=useState("");const[split,setSplit]=useState("train");const[localLoading,setLocalLoading]=useState(false);
+  const handleFetch=async()=>{if(!dsId.trim()) return;setLocalLoading(true);onSetError("");try{const data=await fetchHFDataset(dsId.trim(),split);onAdd({...data,split,id:dsId.trim()+"-"+split});setDsId("");}catch(e){onSetError(`HF fetch error: ${e.message}`);}setLocalLoading(false);};
+  return(
+    <div style={{background:"#fffbeb",border:"1.5px solid #fde68a",borderRadius:12,padding:"13px 16px",marginBottom:13}}>
+      <div style={{fontSize:11,fontWeight:700,color:"#92400e",textTransform:"uppercase",letterSpacing:.8,marginBottom:6}}>🤗 Hugging Face Datasets</div>
+      <div style={{display:"flex",gap:7,flexWrap:"wrap",alignItems:"flex-end",marginBottom:8}}>
+        <div style={{flex:2,minWidth:160}}><div style={{fontSize:10,color:"#92400e",fontWeight:600,marginBottom:3}}>Dataset ID</div><input value={dsId} onChange={e=>setDsId(e.target.value)} onKeyDown={e=>e.key==="Enter"&&handleFetch()} placeholder="e.g. conll2003, imdb, squad" style={{width:"100%",border:"1.5px solid #fde68a",borderRadius:8,padding:"6px 10px",fontSize:12,outline:"none",background:"#fff"}}/></div>
+        <div style={{flex:1,minWidth:90}}><div style={{fontSize:10,color:"#92400e",fontWeight:600,marginBottom:3}}>Split</div><select value={split} onChange={e=>setSplit(e.target.value)} style={{width:"100%",border:"1.5px solid #fde68a",borderRadius:8,padding:"6px 8px",fontSize:12,outline:"none",background:"#fff"}}><option>train</option><option>validation</option><option>test</option></select></div>
+        <button onClick={handleFetch} disabled={localLoading||!dsId.trim()} style={{background:"#f59e0b",color:"#fff",border:"none",borderRadius:9,padding:"7px 13px",fontSize:12,fontWeight:700,cursor:localLoading||!dsId.trim()?"not-allowed":"pointer",opacity:localLoading||!dsId.trim()?0.6:1,display:"inline-flex",alignItems:"center",gap:5,whiteSpace:"nowrap"}}>{localLoading?<><Spin size={12}/> Loading…</>:"🤗 Fetch"}</button>
+      </div>
+      {hfError&&<div style={{fontSize:11,color:"#be123c",marginBottom:6}}>⚠️ {hfError}</div>}
+      {hfDatasets.length>0&&(<div style={{display:"flex",flexWrap:"wrap",gap:3}}>{hfDatasets.map((d,i)=>(<div key={i} className="hf-chip"><span>🤗 {d.name}</span><button onClick={()=>onRemove(i)}>×</button></div>))}<button onClick={()=>onRemove("all")} style={{background:"none",border:"none",cursor:"pointer",fontSize:11,color:"#94a3b8",padding:"4px 6px"}}>Clear all</button></div>)}
+      {hfDatasets.length===0&&<div style={{fontSize:11,color:"#b45309"}}>No datasets loaded. Popular: conll2003 · imdb · squad</div>}
+    </div>
+  );
+};
+
+// ── Root App ──────────────────────────────────────────────────────────────────
+function App(){
+  const[s,setS]=useState(INIT);
+  const[hfError,setHfError]=useState("");
+  const u=patch=>setS(prev=>({...prev,...patch}));
+
+  const indObj=INDUSTRIES.find(i=>i.name===s.industry);
+  const isCustom=s.industry==="Custom / Other";
+  const isTech=s.industry==="Technology";
+  const eI=isCustom?s.customIndustry:s.industry;
+  const eS=isCustom?s.customSubIndustry:isTech?(s.subIndustries||[]).join(", "):s.subIndustry;
+
+  const canGenerate=s.previewData!==null||s.clarRounds.filter(r=>r.committed).length>=2;
+  const curRound=s.clarRounds[s.clarRounds.length-1]||null;
+
+  const combinedDocText=()=>{
+    const docTexts=(s.docs||[]).map(d=>`[${d.type?.toUpperCase()||"DOC"}: ${d.name}${d.pdfPages?" ("+d.pdfPages+" pages)":""}]\n${d.text}`).join("\n\n---\n\n");
+    const hfTexts=(s.hfDatasets||[]).map(d=>`[HF DATASET: ${d.name} (${d.split})]\n${d.text}`).join("\n\n---\n\n");
+    return[docTexts,hfTexts].filter(Boolean).join("\n\n===\n\n");
+  };
+
+  const ctxSummary=()=>[
+    `Industry: ${eI} / ${eS}`,
+    isCustom&&s.customDesc?`Description: ${s.customDesc}`:"",
+    s.domainContext&&s.domainContext.trim()?`\nDomain Context:\n${s.domainContext}`:"",
+    "Problem Statements:",...s.problems.filter(Boolean).map((p,i)=>`${i+1}. ${p}`),
+    (s.docs||[]).length>0||(s.hfDatasets||[]).length>0?`\nContext Sources:\n${combinedDocText().slice(0,4000)}`:"",
+  ].filter(Boolean).join("\n");
+
+  const buildCS=rounds=>rounds.map((r,ri)=>`=== Round ${ri+1} ===\n`+(r.questions||[]).map(q=>`Q: ${q.question}\nSelected: ${(r.answers[q.id]||[]).join(", ")||"(none)"}\nContext: ${r.extras[q.id]||"none"}`).join("\n")+(r.freeText?`\nAdditional context: ${r.freeText}`:""  )).join("\n\n");
+  const commitCurrent=rounds=>rounds.map((r,i)=>i===rounds.length-1?{...r,answers:s.currentAnswers,extras:s.currentExtras,freeText:s.currentFreeText,committed:true}:r);
+
+  // ── PDF-aware file upload handler ──────────────────────────────────────────
+  const handleFileUpload=async(files)=>{
+    const newDocs=[];
+    for(const f of files){
+      const ext=f.name.split(".").pop().toLowerCase();
+      if(ext==="txt"){
+        const text=await readFileAsText(f);
+        newDocs.push({name:f.name,text,size:text.length,type:"txt"});
+      }else if(ext==="csv"){
+        const raw=await readFileAsText(f);
+        const text=parseCSVToText(raw);
+        newDocs.push({name:f.name,text,size:text.length,type:"csv"});
+      }else if(ext==="pdf"){
+        // Start with a placeholder, then extract asynchronously
+        const placeholder={name:f.name,text:`[PDF: ${f.name} — extracting text…]`,size:0,type:"pdf",pdfExtracting:true,pdfError:null,pdfPages:null};
+        newDocs.push(placeholder);
+        // Extract asynchronously after state update
+        const fileRef=f;
+        const docIndex=newDocs.length-1;
+        (async()=>{
+          try{
+            const arrayBuffer=await readFileAsArrayBuffer(fileRef);
+            const extractedText=await extractPDFText(arrayBuffer,15000);
+            const pageMatch=extractedText.match(/\[PDF — (\d+) page/);
+            const pages=pageMatch?parseInt(pageMatch[1]):null;
+            setS(prev=>{
+              const updated=[...prev.docs];
+              // Find the doc by name and extracting flag
+              const idx=updated.findIndex(d=>d.name===fileRef.name&&d.pdfExtracting);
+              if(idx!==-1){
+                updated[idx]={...updated[idx],text:extractedText,size:extractedText.length,pdfExtracting:false,pdfPages:pages};
+              }
+              return{...prev,docs:updated};
+            });
+          }catch(err){
+            setS(prev=>{
+              const updated=[...prev.docs];
+              const idx=updated.findIndex(d=>d.name===fileRef.name&&d.pdfExtracting);
+              if(idx!==-1){
+                updated[idx]={...updated[idx],text:`[PDF: ${fileRef.name} — text extraction failed: ${err.message}]`,size:0,pdfExtracting:false,pdfError:err.message};
+              }
+              return{...prev,docs:updated};
+            });
+          }
+        })();
+      }else if(["png","jpg","jpeg","webp","gif"].includes(ext)){
+        const b64=await readFileAsBase64(f);
+        const mt=ext==="jpg"||ext==="jpeg"?"image/jpeg":ext==="png"?"image/png":ext==="webp"?"image/webp":"image/gif";
+        newDocs.push({name:f.name,text:`[Image: ${f.name}]`,size:b64.length,type:"image",b64,mediaType:mt});
+      }
+    }
+    u({docs:[...(s.docs||[]),...newDocs]});
+  };
+
+  const scoreRound=async()=>{
+    u({previewLoading:true,errorMsg:""});
+    const committed=commitCurrent(s.clarRounds);const prevConf=s.confidence;const lc=localConf(committed,prevConf);u({clarRounds:committed,confidence:lc});
+    try{
+      const sys=`You are a domain analysis engine. Return ONLY valid JSON starting with {. No markdown.\n{"confidence":62,"entities":[{"name":"X","type":"Core","description":"d","attributes":["a"]}],"relationships":[{"from":"X","to":"Y","relation":"r","cardinality":"1:N","description":"d"}],"intents":[{"intent":"I","category":"C","subCategory":"S","description":"d","exampleUtterances":["e"],"slots":["s"]}],"ontologyClasses":[{"class":"X","parent":"Thing","properties":["p"],"description":"d"}],"agents":[{"name":"A","role":"NLU","llmNeeded":"Small/Fast LLM","tools":["t"],"inputFrom":["src"],"outputTo":["tgt"],"description":"d"}]}\nRules: confidence integer >= ${lc}. Min 5 entities, 4 rels, 5 intents, 5 classes, 3 agents.`;
+      const raw=await callClaude(sys,`Context:\n${ctxSummary()}\n\nClarifications:\n${buildCS(committed)}\n\nReturn JSON now.`,s.apiKey);
+      const parsed=xJ(raw);
+      if(parsed&&((parsed.entities?.length>0)||(parsed.intents?.length>0))){
+        const eD=parsed.entities||[],rD=parsed.relationships||[],iD=parsed.intents||[],oD=parsed.ontologyClasses||[],aD=parsed.agents||[];
+        const fc=Math.max(typeof parsed.confidence==="number"?parsed.confidence:lc,lc,prevConf+7);
+        u({confidence:Math.min(fc,94),previewData:{entities:eD.length,relationships:rD.length,intents:iD.length,ontologyClasses:oD.length,agents:aD.length,entitiesDetail:eD,relationshipsDetail:rD,intentsDetail:iD,ontologyClassesDetail:oD,agentsDetail:aD,raw:parsed},previewLoading:false});
+      }else{u({previewData:buildFallback(eI),previewLoading:false,errorMsg:"API returned unstructured data — showing estimated preview."});}
+    }catch(e){u({previewLoading:false,errorMsg:`Score error: ${e.message}`,previewData:s.previewData||buildFallback(eI)});}
+  };
+
+  const genNextRound=async allRounds=>{
+    u({roundLoading:true,errorMsg:""});
+    try{
+      const rn=allRounds.length+1;
+      const fm={1:"Focus: core domain entities, primary user goals, key data sources, main workflows.",2:"Focus: edge cases, compliance constraints, system integrations, secondary actors.",3:"Focus: data attribute granularity, intent sub-categories, ontology hierarchy, agent APIs."};
+      const sys=`Return ONLY a valid JSON array starting with [. No markdown.\n[{"id":"r${rn}q1","question":"?","options":["A","B","C","D"]}]\nExactly 5 questions. ${fm[rn]||"Focus on remaining gaps."} No repeats.`;
+      const raw=await callClaude(sys,`Context:\n${ctxSummary()}\n\nPrevious:\n${buildCS(allRounds)||"(none)"}\n\nGenerate round ${rn}. Start with [`,s.apiKey);
+      const parsed=xJ(raw);
+      if(parsed&&Array.isArray(parsed)&&parsed.length>0){
+        const ans={},ext={};parsed.forEach(q=>{ans[q.id]=[];ext[q.id]="";});
+        const prevConf=s.confidence;
+        const newConf=Math.max(localConf([...allRounds,{questions:parsed,answers:ans,extras:ext,freeText:"",committed:false}],prevConf),prevConf+5);
+        setS(prev=>({...prev,clarRounds:[...prev.clarRounds,{questions:parsed,answers:ans,extras:ext,freeText:"",committed:false}],currentAnswers:ans,currentExtras:ext,currentFreeText:"",roundLoading:false,step:2,confidence:newConf,previewData:prev.previewData||buildFallback(eI)}));
+      }else{u({roundLoading:false,errorMsg:"Could not generate questions — please try again."});}
+    }catch(e){u({roundLoading:false,errorMsg:`Round error: ${e.message}`});}
+  };
+
+  const startClar=async()=>{u({loading:true,loadingMsg:"Generating first clarification round…"});await genNextRound([]);u({loading:false});};
+  const addNextRound=async()=>{const committed=commitCurrent(s.clarRounds);u({clarRounds:committed});await genNextRound(committed);};
+
+  const genChecklist=async()=>{
+    u({checklistLoading:true,errorMsg:""});
+    try{
+      const sys=`Return ONLY valid JSON starting with {. No markdown.\n{"essential":[{"name":"","description":""}],"recommended":[{"name":"","description":""}],"optional":[{"name":"","description":""}]}\n5-7 items per category.`;
+      const raw=await callClaude(sys,`Industry: ${eI} / ${eS}\nProblems:\n${s.problems.filter(Boolean).join("\n")}\n\nReturn checklist JSON.`,s.apiKey);
+      const parsed=xJ(raw);
+      if(parsed&&(parsed.essential||parsed.recommended||parsed.optional)) u({checklist:parsed,showChecklist:true,checklistLoading:false});
+      else u({checklistLoading:false,errorMsg:"Could not generate checklist."});
+    }catch(e){u({checklistLoading:false,errorMsg:`Checklist error: ${e.message}`});}
+  };
+
+  const genAnalysis=async()=>{
+    const committed=commitCurrent(s.clarRounds);u({clarRounds:committed,loading:true,errorMsg:""});
+    const ctx=ctxSummary()+"\n\nClarifications:\n"+buildCS(committed);
+    const seed=s.previewData?.raw?`\n\nExisting partial model:\n${JSON.stringify({entities:s.previewData.entitiesDetail,relationships:s.previewData.relationshipsDetail,intents:s.previewData.intentsDetail,ontologyClasses:s.previewData.ontologyClassesDetail,agents:s.previewData.agentsDetail})}`:"";
+    const run=async(lbl,sys,usr)=>{u({loadingMsg:`Building: ${lbl}…`});const r=await callClaude(sys,usr,s.apiKey);await sleep(800);return r;};
+
+    try{
+      const eR=await run("Entities",
+        `You are a domain knowledge expert. Return ONLY valid JSON starting with {. No preamble, no markdown.
+Schema: {"entities":[{"name":"","type":"","description":"","attributes":[]}],"relationships":[{"from":"","to":"","relation":"","cardinality":"","description":""}]}
+Requirements:
+- Generate at least 8-12 richly detailed entities with meaningful names, types, and 4-7 specific attributes each
+- Generate at least 6-10 meaningful relationships with clear cardinality and business descriptions
+- Attributes must be domain-specific (not generic). Include data types where relevant
+- Entity types should reflect domain roles: Core, Reference, Transactional, Actor, Configuration, Output, Event, External
+- Use specific terminology and concepts extracted from any provided documents`,
+        ctx+seed);
+
+      const iR=await run("Intents",
+        `You are an NLU/conversational AI expert. Return ONLY valid JSON starting with {. No preamble, no markdown.
+Schema: {"intents":[{"intent":"","category":"","subCategory":"","description":"","exampleUtterances":[],"slots":[]}]}
+Requirements:
+- Generate at least 10-15 intents across 3-5 meaningful categories
+- Each intent MUST have 3-5 diverse, realistic exampleUtterances reflecting domain terminology from any provided documents
+- Each intent MUST have 2-5 specific slot names
+- subCategory must be specific (Create/Read/Update/Delete/Search/Analyze/Export/Configure/Alert/Report)`,
+        ctx+seed);
+
+      const oR=await run("Ontology",
+        `You are an ontology and knowledge graph expert. Return ONLY valid JSON starting with {. No preamble, no markdown.
+Schema: {"ontology":{"domain":"","classes":[{"class":"","parent":"","properties":[],"description":""}],"axioms":[]}}
+Requirements:
+- Generate 8-12 well-structured classes with proper OWL-style inheritance hierarchy
+- Each class MUST have 3-6 specific properties
+- Include 5-8 meaningful domain axioms (business rules, constraints, cardinality rules)
+- Align class names and properties with domain terminology from any provided documents`,
+        ctx+seed);
+
+      const tR=await run("Training Data",
+        `You are an NLU training data expert. Return ONLY valid JSON starting with {. No preamble, no markdown.
+Schema: {"trainingData":[{"text":"","intent":"","entities":[{"text":"","type":"","start":0,"end":0}],"label":"","confidence":0.95,"notes":""}]}
+Requirements:
+- Generate EXACTLY 15 diverse, realistic training examples using domain-specific language from any provided documents
+- Cover different intents, user phrasings, and domain-specific terminology
+- Each example MUST include at least 1-2 entity annotations with correct character offsets
+- confidence should vary realistically (0.72–0.98)
+- notes field should explain what makes this example useful for training`,
+        ctx);
+
+      const aR=await run("Agent Orchestration",
+        `You are a multi-agent AI systems architect. Return ONLY valid JSON starting with {. No preamble, no markdown.
+CRITICAL: The root JSON object MUST have exactly two keys: "agents" (array) and "orchestration" (object).
+Schema: {"agents":[{"name":"","role":"","inputFrom":[],"outputTo":[],"llmNeeded":"","tools":[],"description":""}],"orchestration":{"pattern":"","description":"","flow":[]}}
+Requirements:
+- Design 4-6 specialized agents with clear, distinct responsibilities tailored to the domain documents and context
+- Each agent MUST have 3-5 specific tools
+- llmNeeded: use LLM-agnostic capability tiers only — e.g. "Small/Fast LLM (classification)", "Mid-size LLM (reasoning)", "Large LLM (complex synthesis)", "Embedding Model", "Fine-tuned Classifier"
+- orchestration.flow must have as many steps as needed to fully describe the end-to-end process (typically 8-20 steps)
+- orchestration.pattern: Hierarchical, Sequential, Event-Driven, Parallel, or Orchestrator-Worker
+CRITICAL: orchestration.flow must be an array of plain strings only. The root object must start with {"agents":[ — do not wrap in any other key.`,
+        ctx+seed);
+
+      const agentsParsed=safeParseAgents(aR)||{agents:s.previewData?.agentsDetail?[...s.previewData.agentsDetail]:[], orchestration:{pattern:"Sequential",description:"",flow:[]}};
+      const agentNames=(agentsParsed.agents||[]).map(a=>a.name);
+      const agentEdges=(agentsParsed.agents||[]).flatMap(a=>(a.outputTo||[]).map(t=>({from:a.name,to:t})));
+
+      const dagR=await run("Agent DAG",
+        `You are an AI systems architect specialising in directed acyclic graph (DAG) design for multi-agent pipelines. Return ONLY valid JSON starting with {. No preamble, no markdown.
+EXACT schema:
+{"nodes":[{"id":"","label":"","role":"","llm":"","executionLevel":0,"isCriticalPath":false,"description":""}],"edges":[{"from":"","to":"","label":"","type":"","dataFlow":""}],"executionLevels":[{"level":0,"agents":[]}],"criticalPath":[],"notes":""}
+Rules: nodes must include EVERY agent. executionLevel: 0=entry. isCriticalPath: true if on longest chain. edges must be acyclic.`,
+        `Agent roster: ${agentNames.join(", ")}\nKnown flows: ${JSON.stringify(agentEdges)}\nAgent details: ${aR}\nDomain: ${eI}/${eS}`);
+
+      const oaR=await run("Org Alignment",
+        `You are a senior management consultant specializing in AI transformation. Return ONLY valid JSON starting with {. No preamble, no markdown.
+EXACT schema: {"executiveSummary":"","changes":[{"area":"","icon":"","priority":"","timeframe":"","description":"","rationale":"","successMetrics":["",""]}],"roadmap":[{"phase":"","title":"","items":["",""]}]}
+Rules: changes: exactly 7 items. priority: Critical|High|Medium|Low. roadmap: exactly 4 phases — Foundation, Pilot, Scale, Optimize — each with 4 concrete action items as plain strings. successMetrics items must be plain strings.`,
+        ctx+seed);
+
+      const scR=await run("Quality Scorecard",
+        `You are an expert AI repository evaluator. Return ONLY valid JSON starting with {. No preamble, no markdown.
+EXACT schema: {"overallScore":0,"summary":"","strengthsSummary":"","gapsSummary":"","dimensions":[{"name":"","icon":"","score":0,"maxScore":0,"rationale":"","recommendations":[]}]}
+Evaluate exactly 8 dimensions: "Entity Richness" 🧩 max:15 · "Relationship Completeness" 🔗 max:10 · "Intent Coverage" 🎯 max:15 · "Ontology Depth" 🧬 max:12 · "Training Data Quality" 📝 max:15 · "Agent Architecture" 🤖 max:13 · "Org Alignment Quality" 🏛️ max:10 · "Context Specificity" 🔍 max:10. overallScore = sum of dimension scores.`,
+        `Domain: ${eI}/${eS}\nConfidence: ${s.confidence}%\n\nEntities: ${eR}\nIntents: ${iR}\nOntology: ${oR}\nTraining: ${tR}\nAgents: ${aR}\nContext: ${ctx}`);
+
+      u({loadingMsg:"Assembling results…"});
+
+      let oaParsed=xJ(oaR);
+      if(oaParsed){
+        if(Array.isArray(oaParsed.changes)){oaParsed.changes=oaParsed.changes.map(c=>({...c,successMetrics:(c.successMetrics||[]).map(m=>typeof m==="object"?(m.metric||m.text||m.description||JSON.stringify(m)):String(m||""))}));}
+        if(Array.isArray(oaParsed.roadmap)){oaParsed.roadmap=oaParsed.roadmap.map(p=>({...p,items:(p.items||[]).map(it=>typeof it==="object"?(it.action||it.item||it.text||JSON.stringify(it)):String(it||""))}));}
+      }
+      if(!oaParsed) oaParsed={executiveSummary:`Organizational alignment for ${eI}/${eS}.`,changes:[{area:"Leadership & AI Governance",icon:"🏛️",priority:"Critical",timeframe:"0-3 months",description:"Establish AI steering committee.",rationale:"Without executive alignment, AI initiatives stall.",successMetrics:["AI steering committee formed","Governance policy ratified","Executive sponsor assigned"]},{area:"Data Infrastructure",icon:"🗄️",priority:"Critical",timeframe:"0-6 months",description:"Audit and improve data quality.",rationale:"AI output quality depends on data quality.",successMetrics:["Data quality score >85%","Pipelines established","Data ownership assigned"]},{area:"Talent & Skills",icon:"🎓",priority:"High",timeframe:"3-6 months",description:"Upskill teams on AI literacy.",rationale:"Teams that don't understand AI outputs won't trust them.",successMetrics:["80% complete AI literacy training","Specialist roles filled","AI champion network active"]},{area:"Process Redesign",icon:"⚙️",priority:"High",timeframe:"3-9 months",description:"Redesign core workflows to integrate AI.",rationale:"Deploying AI on broken processes amplifies problems.",successMetrics:["Processes redesigned","Manual steps reduced 30%+","Adoption rate >70%"]},{area:"Culture",icon:"🌱",priority:"High",timeframe:"Ongoing",description:"Build trust in AI outputs.",rationale:"Cultural resistance is the most common failure mode.",successMetrics:["AI adoption score >75%","Change champions active","Monthly feedback loops running"]},{area:"Risk & Compliance",icon:"🛡️",priority:"Critical",timeframe:"0-3 months",description:"Establish AI risk assessment.",rationale:"Regulatory risks can outweigh benefits.",successMetrics:["Risk register created","Compliance checklist approved","Audit trail implemented"]},{area:"Stakeholder Alignment",icon:"🤝",priority:"Medium",timeframe:"3-6 months",description:"Communicate AI roadmap.",rationale:"Misaligned stakeholders slow deployment.",successMetrics:["Communication plan executed","Baseline survey done","Feedback forum active"]}],roadmap:[{phase:"Phase 1",title:"Foundation",items:["Form AI steering committee","Data quality audit","Governance policy","AI literacy baseline"]},{phase:"Phase 2",title:"Pilot",items:["Deploy to pilot team","Change management workshops","Monitoring dashboards","User feedback iteration"]},{phase:"Phase 3",title:"Scale",items:["Expand across teams","Complete upskilling","Integrate into processes","Stakeholder communications"]},{phase:"Phase 4",title:"Optimize",items:["Quarterly model reviews","Expand use cases","Benchmark ROI","Publish lessons learned"]}]};
+
+      let scParsed=xJ(scR);
+      if(scParsed&&scParsed.dimensions){scParsed.dimensions=scParsed.dimensions.map(d=>({...d,recommendations:(d.recommendations||[]).map(r=>typeof r==="object"?(r.text||r.recommendation||JSON.stringify(r)):String(r||""))}));if(typeof scParsed.overallScore!=="number") scParsed.overallScore=scParsed.dimensions.reduce((s,d)=>s+(d.score||0),0);}
+      if(!scParsed) scParsed={overallScore:62,summary:`The ${eI}/${eS} repository provides a functional foundation.`,strengthsSummary:"Reasonable entity coverage with domain-relevant attributes.",gapsSummary:"Training data and ontology depth could be improved.",dimensions:[{name:"Entity Richness",icon:"🧩",score:9,maxScore:15,rationale:"Entities cover core domain concepts.",recommendations:["Add more specialized entity subtypes","Include data type annotations","Add lifecycle state attributes"]},{name:"Relationship Completeness",icon:"🔗",score:6,maxScore:10,rationale:"Core relationships are present.",recommendations:["Add temporal relationships","Include inverse definitions","Add aggregation relationships"]},{name:"Intent Coverage",icon:"🎯",score:10,maxScore:15,rationale:"Good intent breadth across main categories.",recommendations:["Add more edge case utterances","Expand language variants"]},{name:"Ontology Depth",icon:"🧬",score:8,maxScore:12,rationale:"Class hierarchy is reasonable.",recommendations:["Deepen inheritance hierarchy","Add constraint axioms"]},{name:"Training Data Quality",icon:"📝",score:9,maxScore:15,rationale:"Training examples cover main intents.",recommendations:["Add more edge case examples","Verify entity span offsets"]},{name:"Agent Architecture",icon:"🤖",score:8,maxScore:13,rationale:"Agent roster covers main roles.",recommendations:["Add more specific tool names","Define error handling agents"]},{name:"Org Alignment Quality",icon:"🏛️",score:6,maxScore:10,rationale:"Org alignment covers standard change areas.",recommendations:["Make success metrics more quantitative","Add risk mitigation"]},{name:"Context Specificity",icon:"🔍",score:6,maxScore:10,rationale:"Output shows domain awareness.",recommendations:["Use more domain-specific terminology","Reference specific systems"]}]};
+
+      let dagParsed=xJ(dagR);
+      if(!dagParsed||!dagParsed.nodes||dagParsed.nodes.length===0){
+        const agArr=agentsParsed.agents||[];
+        dagParsed={nodes:agArr.map((a,i)=>({id:a.name,label:a.name,role:a.role||"Agent",llm:a.llmNeeded||"",executionLevel:i===0?0:i===agArr.length-1?agArr.length-1:Math.floor(i/2),isCriticalPath:true,description:a.description||""})),edges:agArr.flatMap(a=>(a.outputTo||[]).filter(t=>agArr.find(x=>x.name===t)).map(t=>({from:a.name,to:t,label:"data",type:"sequential",dataFlow:"Processed output"}))),executionLevels:agArr.reduce((acc,a,i)=>{const l=i===0?0:i===agArr.length-1?agArr.length-1:Math.floor(i/2);if(!acc[l])acc[l]={level:l,agents:[]};acc[l].agents.push(a.name);return acc;},[]).filter(Boolean),criticalPath:agArr.map(a=>a.name),notes:`${eI} agent pipeline with ${agArr.length} agents.`};
+      }
+
+      u({results:{entities:xJ(eR)||{entities:s.previewData?.entitiesDetail||[],relationships:s.previewData?.relationshipsDetail||[]},intents:xJ(iR)||{intents:s.previewData?.intentsDetail||[]},ontology:xJ(oR)||{ontology:{domain:eI,classes:s.previewData?.ontologyClassesDetail||[],axioms:[]}},training:xJ(tR)||{trainingData:[]},agents:agentsParsed,agentDAG:dagParsed,orgAlignment:oaParsed,qualityScorecard:scParsed},step:3,loading:false,activeTab:"context"});
+    }catch(e){u({loading:false,errorMsg:`Analysis error: ${e.message}`});}
+  };
+
+  const handleExport=fmt=>{
+    const result=doExport(s.results,eI,eS,s.confidence,s.clarRounds.length,fmt||s.exportFormat,s.problems,s.domainContext||"",s.docs||[],s.hfDatasets||[]);
+    if(result==="blocked") u({errorMsg:"Pop-up blocked — please allow pop-ups."});
+  };
+
+  const scData=s.results?.qualityScorecard;
+  const overallGrade=scData?.overallScore!=null?scoreToGrade(scData.overallScore):null;
+
+  const TAB_RENDERERS_MAP={
+    context:()=><ResCtx eI={eI} eS={eS} confidence={s.confidence} clarRounds={s.clarRounds} problems={s.problems} domainContext={s.domainContext||""} docs={s.docs||[]} hfDatasets={s.hfDatasets||[]}/>,
+    entities:()=><ResE r={s.results} onUpdate={newR=>u({results:newR})}/>,
+    intents:()=><ResI r={s.results} onUpdate={newR=>u({results:newR})}/>,
+    ontology:()=><ResO r={s.results} onUpdate={newR=>u({results:newR})}/>,
+    training:()=><ResT r={s.results} onUpdate={newR=>u({results:newR})}/>,
+    agents:()=><ResA r={s.results} onUpdate={newR=>u({results:newR})}/>,
+    dag:()=><DAGViewer dagData={s.results?.agentDAG} agents={s.results?.agents?.agents||[]}/>,
+    orgalign:()=><ResOrgAlign r={s.results} onUpdate={newR=>u({results:newR})}/>,
+    scorecard:()=><ResSC r={s.results}/>,
+  };
+
+  return(
+    <div style={{minHeight:"100vh",background:"linear-gradient(135deg,#0f172a 0%,#1e1b4b 50%,#0f172a 100%)",padding:14,fontFamily:"-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif"}}>
+      <style>{`@keyframes mspin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}@keyframes fadeIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}@keyframes dashFlow{from{stroke-dashoffset:20}to{stroke-dashoffset:0}}`}</style>
+
+      {s.showGuide&&<GuideModal onClose={()=>u({showGuide:false})}/>}
+      {s.showSetup&&<SetupModal llm={s.llm} apiKey={s.apiKey} onChange={u} onClose={()=>u({showSetup:false})}/>}
+      {s.popup&&<DetailModal title={s.popup.title} data={s.popup.data} type={s.popup.type} onClose={()=>u({popup:null})}/>}
+      {s.showChecklist&&s.checklist&&<ChecklistModal data={s.checklist} onClose={()=>u({showChecklist:false})}/>}
+      {s.showGliner&&s.results&&<GlinerModal results={s.results} eI={eI} eS={eS} onClose={()=>u({showGliner:false})} onDownload={()=>downloadGliner(s.results,eI,eS)}/>}
+      {s.showKnowledge&&s.results&&<KnowledgeModal results={s.results} eI={eI} eS={eS} confidence={s.confidence} numRounds={s.clarRounds.length} onClose={()=>u({showKnowledge:false})} onDownload={()=>downloadKnowledgePackage(s.results,eI,eS,s.confidence,s.clarRounds.length)}/>}
+
+      <div style={{maxWidth:880,margin:"0 auto"}}>
+        {/* Header */}
+        <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:8,marginBottom:14}}>
+          <div style={{display:"flex",alignItems:"center",gap:12}}>
+            <svg width="44" height="44" viewBox="0 0 230 175" style={{flexShrink:0,borderRadius:10}} xmlns="http://www.w3.org/2000/svg">
+              <rect width="230" height="175" fill="#0000e0" rx="10"/>
+              <path d="M 30 140 A 70 70 0 1 1 140 140 L 115 140 A 45 45 0 1 0 55 140 Z" fill="white"/>
+              <circle cx="158" cy="42" r="26" fill="#cc0000"/>
+              <rect x="108" y="80" width="32" height="60" fill="#0000e0"/>
+            </svg>
+            <div>
+              <div style={{color:"#fff",fontSize:24,fontWeight:900,letterSpacing:-1,lineHeight:1}}>Magnify</div>
+              <div style={{color:"#a5b4fc",fontSize:11,marginTop:1}}>Enterprise Curated Repository <span style={{background:"rgba(165,180,252,0.15)",borderRadius:4,padding:"1px 5px",fontSize:10,fontWeight:700}}>v7.4</span></div>
+            </div>
+          </div>
+          <div style={{display:"flex",gap:7,alignItems:"center",flexWrap:"wrap"}}>
+            {s.step>0&&<Btn v="home" onClick={()=>setS(INIT)}>🏠 Home</Btn>}
+            <Btn v="ghost" onClick={()=>u({showGuide:true})}>📘 Guide</Btn>
+            <button onClick={()=>u({showSetup:true})} style={{...bSt.ghost,borderRadius:12,padding:"8px 14px",fontSize:13,fontWeight:600,cursor:"pointer",display:"inline-flex",alignItems:"center",gap:6}}>⚙️ Setup {s.apiKey&&<span style={{width:7,height:7,borderRadius:"50%",background:"#22c55e",display:"inline-block"}}/>}</button>
+          </div>
+        </div>
+
+        <div style={{marginBottom:14}}><StepBar cur={s.step}/></div>
+
+        {s.errorMsg&&<div style={{background:"#fff1f2",border:"1.5px solid #fecdd3",borderRadius:12,padding:"10px 14px",fontSize:12,color:"#be123c",marginBottom:12,display:"flex",justifyContent:"space-between",alignItems:"flex-start"}}><span>⚠️ {s.errorMsg}</span><button onClick={()=>u({errorMsg:""})} style={{background:"none",border:"none",cursor:"pointer",color:"#be123c",fontSize:15,lineHeight:1,marginLeft:8}}>✕</button></div>}
+
+        {/* STEP 0 – Home */}
+        {s.step===0&&(
+          <div>
+            <div style={{background:"linear-gradient(135deg,rgba(79,70,229,0.18),rgba(124,58,237,0.12))",border:"1px solid rgba(129,140,248,0.25)",borderRadius:20,padding:"28px 26px",marginBottom:14}}>
+              <div style={{fontSize:22,fontWeight:900,color:"#fff",letterSpacing:-.5,marginBottom:10,lineHeight:1.2}}>Build your AI foundation<br/><span style={{color:"#a5b4fc"}}>before you build your application.</span></div>
+              <p style={{fontSize:13.5,color:"#cbd5e1",lineHeight:1.75,marginBottom:18,maxWidth:620}}>Magnify transforms domain expertise into a structured, reusable knowledge repository through AI-guided clarification. v7.4 adds full PDF text extraction — every page is parsed and injected into all Claude analysis calls.</p>
+              <div style={{display:"flex",flexWrap:"wrap",gap:8,marginBottom:22}}>
+                {[["🏗️","Entities & Relationships","Core objects and how they connect"],["🎯","Intent Taxonomy","What users want to do, categorised"],["🧬","Domain Ontology","Class hierarchy and business axioms"],["📝","Training Data","Labelled NLU examples, ready to use"],["🤖","Agent Orchestration","Multi-agent roles, tools, and flow"],["🕸️","Agent DAG","Topology, execution levels & critical path"],["🏛️","Org Alignment","Structural & cultural changes needed"],["📊","Quality Scorecard","AI-graded scores across 8 dimensions"]].map(([icon,title,desc])=>(
+                  <div key={title} style={{background:"rgba(255,255,255,0.06)",border:"1px solid rgba(255,255,255,0.1)",borderRadius:12,padding:"11px 14px",minWidth:130,flex:"1 1 130px"}}>
+                    <div style={{fontSize:16,marginBottom:4}}>{icon}</div>
+                    <div style={{fontSize:12,fontWeight:700,color:"#e2e8f0",marginBottom:2}}>{title}</div>
+                    <div style={{fontSize:11,color:"#94a3b8"}}>{desc}</div>
+                  </div>
+                ))}
+              </div>
+              <div style={{background:"rgba(30,27,75,0.7)",border:"1px solid rgba(196,181,253,0.3)",borderRadius:12,padding:"11px 15px",marginBottom:10,fontSize:12,color:"#c4b5fd"}}>
+                <strong>🆕 v7.4 — PDF Text Extraction:</strong> PDFs are now fully parsed page-by-page using PDF.js. Extracted text (up to 15k chars) is injected into every Claude API call — clarification questions, scoring, and all 8 analysis passes — so your PDF content directly shapes entities, intents, ontology, agents, and training data.
+              </div>
+              <div style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap"}}>
+                <Btn onClick={()=>u({step:1})} style={{fontSize:14,padding:"10px 22px"}}>Get Started →</Btn>
+                {!s.apiKey&&<span style={{fontSize:12,color:"#fbbf24",background:"rgba(251,191,36,0.1)",border:"1px solid rgba(251,191,36,0.25)",borderRadius:8,padding:"5px 10px"}}>⚠️ No API key — set one in ⚙️ Setup</span>}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* STEP 1 */}
+        {s.step===1&&(
+          <Card>
+            <div style={{fontSize:17,fontWeight:700,color:"#1e293b",marginBottom:14}}>🏭 Industry & Problem Statements</div>
+            {!s.apiKey&&<div style={{background:"#fffbeb",border:"1.5px solid #fde68a",borderRadius:11,padding:"9px 13px",marginBottom:13,display:"flex",justifyContent:"space-between",alignItems:"center",gap:8}}><span style={{fontSize:12,color:"#b45309"}}>⚠️ API key not configured.</span><Btn v="amber" onClick={()=>u({showSetup:true})} style={{fontSize:11,padding:"5px 11px"}}>⚙️ Configure Key</Btn></div>}
+            <div style={{marginBottom:13}}>
+              <div style={{fontSize:11,fontWeight:700,color:"#64748b",textTransform:"uppercase",letterSpacing:.8,marginBottom:6}}>Industry</div>
+              <div style={{display:"flex",flexWrap:"wrap"}}>{INDUSTRIES.map(ind=><button key={ind.name} onClick={()=>u({industry:ind.name,subIndustry:"",subIndustries:[]})} style={tagSt(s.industry===ind.name)}>{ind.name}</button>)}</div>
+            </div>
+            {s.industry&&!isCustom&&(
+              <div style={{marginBottom:13}}>
+                <div style={{fontSize:11,fontWeight:700,color:"#64748b",textTransform:"uppercase",letterSpacing:.8,marginBottom:4}}>Sub-Industry {isTech&&<span style={{fontSize:10,fontWeight:400,color:"#6366f1",textTransform:"none",letterSpacing:0}}>· Select multiple</span>}</div>
+                <div style={{display:"flex",flexWrap:"wrap"}}>{indObj?.subs.map(sub=>{const sel=isTech?(s.subIndustries||[]).includes(sub):s.subIndustry===sub;return(<button key={sub} onClick={()=>{if(isTech){const cur=s.subIndustries||[];u({subIndustries:sel?cur.filter(x=>x!==sub):[...cur,sub]});}else u({subIndustry:sub});}} style={tagSt(sel)}>{isTech&&sel?"✓ ":""}{sub}</button>);})}</div>
+                {isTech&&(s.subIndustries||[]).length>0&&<div style={{marginTop:7,fontSize:12,color:"#4338ca",background:"#eef2ff",borderRadius:8,padding:"5px 10px",display:"inline-flex",alignItems:"center",gap:6}}><span>Selected:</span><strong>{(s.subIndustries||[]).join(" · ")}</strong><button onClick={()=>u({subIndustries:[]})} style={{background:"none",border:"none",cursor:"pointer",color:"#be123c",fontSize:13}}>✕</button></div>}
+              </div>
+            )}
+            {isCustom&&<div style={{background:"#f8fafc",borderRadius:12,padding:13,marginBottom:13}}><INP label="Industry Name" value={s.customIndustry} onChange={v=>u({customIndustry:v})} placeholder="e.g. AgriTech"/><INP label="Sub-Industry" value={s.customSubIndustry} onChange={v=>u({customSubIndustry:v})} placeholder="e.g. Precision Farming"/><TA label="Description" value={s.customDesc} onChange={v=>u({customDesc:v})} placeholder="Describe your domain…"/></div>}
+            <div style={{marginBottom:13}}>
+              <div style={{fontSize:11,fontWeight:700,color:"#64748b",textTransform:"uppercase",letterSpacing:.8,marginBottom:6}}>Problem Statements</div>
+              {s.problems.map((p,i)=>(<div key={i} style={{display:"flex",gap:7,marginBottom:7,alignItems:"flex-start"}}><div style={{flex:1}}><TA value={p} onChange={v=>{const n=[...s.problems];n[i]=v;u({problems:n});}} placeholder={`Problem ${i+1}: Describe the challenge…`} rows={2}/></div>{s.problems.length>1&&<button onClick={()=>u({problems:s.problems.filter((_,j)=>j!==i)})} style={{background:"none",border:"none",cursor:"pointer",color:"#f43f5e",fontSize:18,paddingTop:2}}>✕</button>}</div>))}
+              <Btn v="secondary" onClick={()=>u({problems:[...s.problems,""]})} style={{fontSize:12}}>+ Add Problem</Btn>
+            </div>
+            <div style={{marginBottom:13}}>
+              <div style={{background:"#f5f3ff",border:"1.5px solid #ddd6fe",borderRadius:12,padding:"13px 16px"}}>
+                <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:6}}><span style={{fontSize:15}}>🧭</span><div style={{fontSize:11,fontWeight:700,color:"#6d28d9",textTransform:"uppercase",letterSpacing:.8}}>Domain Context</div><span style={{fontSize:10,color:"#a78bfa",fontWeight:400,textTransform:"none"}}>— optional but strongly recommended</span></div>
+                <textarea value={s.domainContext||""} onChange={e=>u({domainContext:e.target.value})} placeholder={`Examples:\n• We use SAP S/4HANA for ERP, Salesforce for CRM\n• Key acronyms: PO=Purchase Order, GRN=Goods Receipt Note\n• Regulatory: subject to GDPR, SOC2 Type II`} rows={5} style={{width:"100%",border:"1.5px solid #ddd6fe",borderRadius:10,padding:"9px 12px",fontSize:12,resize:"vertical",boxSizing:"border-box",outline:"none",background:"#fff",lineHeight:1.6}}/>
+              </div>
+            </div>
+            <div style={{marginBottom:13}}>
+              <div style={{fontSize:11,fontWeight:700,color:"#64748b",textTransform:"uppercase",letterSpacing:.8,marginBottom:6}}>
+                Context Documents <span style={{fontSize:10,fontWeight:400,textTransform:"none",color:"#94a3b8"}}>— .txt · .pdf (text extracted) · .csv · images</span>
+              </div>
+              <div style={{background:"#f0fdf4",border:"1px solid #bbf7d0",borderRadius:10,padding:"7px 12px",fontSize:11,color:"#15803d",marginBottom:8}}>
+                📕 <strong>PDF support:</strong> PDF.js extracts text from all pages client-side. A green badge shows pages extracted. Text is then sent to Claude in every analysis call.
+              </div>
+              <div style={{border:"2px dashed #e2e8f0",borderRadius:12,padding:"13px 16px"}}>
+                <div style={{textAlign:"center",marginBottom:(s.docs||[]).length>0?10:0}}>
+                  <input type="file" accept=".txt,.pdf,.csv,.png,.jpg,.jpeg,.webp,.gif" multiple id="docUp" style={{display:"none"}} onChange={async e=>{await handleFileUpload(Array.from(e.target.files));e.target.value="";}}/>
+                  <label htmlFor="docUp" style={{cursor:"pointer",display:"inline-flex",alignItems:"center",gap:6,fontSize:13,color:"#6366f1",fontWeight:600,background:"#eef2ff",border:"1.5px solid #c7d2fe",borderRadius:9,padding:"7px 14px"}}>📎 Add files</label>
+                </div>
+                {(s.docs||[]).length>0&&(
+                  <div style={{display:"flex",flexWrap:"wrap",gap:4}}>
+                    {s.docs.map((d,i)=>(
+                      <div key={i} className="doc-chip" style={{alignItems:"center"}}>
+                        <span>{getDocIcon(d.type)} {d.name}</span>
+                        <PDFBadge doc={d}/>
+                        <button onClick={()=>u({docs:s.docs.filter((_,j)=>j!==i)})}>×</button>
+                      </div>
+                    ))}
+                    <button onClick={()=>u({docs:[]})} style={{background:"none",border:"none",cursor:"pointer",fontSize:11,color:"#94a3b8",padding:"4px 6px",alignSelf:"center"}}>Clear all</button>
+                  </div>
+                )}
+                {(s.docs||[]).length===0&&<div style={{textAlign:"center",fontSize:12,color:"#94a3b8",marginTop:6}}>No files uploaded yet</div>}
+              </div>
+            </div>
+            <HFPanel hfDatasets={s.hfDatasets||[]} onAdd={ds=>u({hfDatasets:[...(s.hfDatasets||[]),ds]})} onRemove={i=>{if(i==="all") u({hfDatasets:[]});else u({hfDatasets:(s.hfDatasets||[]).filter((_,j)=>j!==i)});}} hfLoading={s.hfLoading} hfError={hfError} onSetError={setHfError}/>
+            {eI&&s.problems.filter(Boolean).length>0&&<div style={{background:"#fffbeb",border:"1.5px solid #fde68a",borderRadius:12,padding:"10px 13px",marginBottom:13,display:"flex",justifyContent:"space-between",alignItems:"center",gap:10}}><div><div style={{fontWeight:700,color:"#92400e",fontSize:13}}>📋 Data Readiness Checklist</div><div style={{fontSize:12,color:"#b45309"}}>See what data to prepare</div></div><Btn v="amber" onClick={genChecklist} disabled={s.checklistLoading}>{s.checklistLoading?<Spin size={12}/>:null} View Checklist</Btn></div>}
+            <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+              <Btn v="secondary" onClick={()=>u({step:0})}>← Back</Btn>
+              <Btn onClick={startClar} disabled={s.loading||s.roundLoading||!eI||!s.problems.filter(Boolean).length||(!isCustom&&!isTech&&!s.subIndustry)||(isTech&&!(s.subIndustries||[]).length)}>
+                {(s.loading||s.roundLoading)?<><Spin/> {s.loadingMsg||"Loading…"}</>:"Start Clarifications →"}
+              </Btn>
+            </div>
+          </Card>
+        )}
+
+        {/* STEP 2 */}
+        {s.step===2&&(
+          <div>
+            <Card>
+              <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:8,marginBottom:11}}>
+                <strong style={{fontSize:15,color:"#1e293b"}}>📊 Domain Confidence</strong>
+                <div style={{display:"flex",alignItems:"center",gap:7}}>
+                  <Bdg c="slate">Round {s.clarRounds.length}</Bdg>
+                  {s.previewLoading&&<span style={{fontSize:12,color:"#6366f1",display:"flex",alignItems:"center",gap:4}}><Spin size={12}/> Scoring…</span>}
+                  <button onClick={()=>s.checklist?u({showChecklist:true}):genChecklist()} style={{...bSt.amber,borderRadius:12,padding:"6px 12px",fontSize:12,fontWeight:600,cursor:"pointer",display:"inline-flex",alignItems:"center",gap:5}}>{s.checklistLoading?<Spin size={12}/>:"📋"} Checklist</button>
+                </div>
+              </div>
+              <ConfMeter score={s.confidence} pd={s.previewData} onStat={(type,label,data)=>u({popup:{type,title:label,data}})}/>
+              {canGenerate&&<div style={{marginTop:11}}><Btn v="success" onClick={genAnalysis} disabled={s.loading} style={{width:"100%",justifyContent:"center"}}>{s.loading?<><Spin/> {s.loadingMsg}</>:`⚡ Generate Full Analysis (${s.confidence}% confidence)`}</Btn><div style={{fontSize:11,color:"#94a3b8",textAlign:"center",marginTop:5}}>8 analyses: Entities · Intents · Ontology · Training · Agents · DAG · Org Alignment · Scorecard</div></div>}
+              {!canGenerate&&<div style={{fontSize:12,color:"#94a3b8",fontStyle:"italic",marginTop:10}}>Score Round 1 or complete 2 rounds to unlock Generate Analysis.</div>}
+            </Card>
+            {s.clarRounds.slice(0,-1).map((r,ri)=>(
+              <div key={ri} style={{background:"#fff",borderRadius:13,border:"1px solid #f1f5f9",borderLeft:"4px solid #22c55e",padding:"10px 14px",marginBottom:11,display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+                <span style={{fontSize:13,fontWeight:700,color:"#475569"}}>✅ Round {ri+1} Complete</span>
+                <div style={{display:"flex",gap:5}}><Bdg c="green">{r.questions.filter(q=>(r.answers[q.id]||[]).length>0).length}/{r.questions.length} answered</Bdg></div>
+              </div>
+            ))}
+            {curRound&&!s.roundLoading&&(
+              <Card>
+                <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:8,marginBottom:13}}>
+                  <strong style={{fontSize:15,color:"#1e293b"}}>❓ Round {s.clarRounds.length}</strong>
+                  <Bdg c={["","rose","amber","indigo","green"][s.clarRounds.length]||"green"}>{["","Essential","Recommended","Advanced","Expert"][s.clarRounds.length]||"Expert"}</Bdg>
+                </div>
+                <p style={{fontSize:12,color:"#94a3b8",marginBottom:13}}>Select all that apply. Add per-question context.</p>
+                {(curRound.questions||[]).map((q,qi)=>(
+                  <div key={q.id} style={{border:"1px solid #f1f5f9",borderRadius:12,padding:13,background:"#f8fafc",marginBottom:13}}>
+                    <div style={{fontWeight:700,fontSize:13,color:"#1e293b",marginBottom:10}}>{qi+1}. {q.question}</div>
+                    <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:6,marginBottom:9}}>
+                      {(q.options||[]).map((opt,oi)=>{const checked=(s.currentAnswers[q.id]||[]).includes(opt);return(<label key={oi} style={{display:"flex",alignItems:"flex-start",gap:7,padding:7,borderRadius:8,border:`1.5px solid ${checked?"#6366f1":"#e2e8f0"}`,background:checked?"#eef2ff":"#fff",cursor:"pointer"}}><input type="checkbox" checked={checked} onChange={e=>{const prev=s.currentAnswers[q.id]||[];u({currentAnswers:{...s.currentAnswers,[q.id]:e.target.checked?[...prev,opt]:prev.filter(x=>x!==opt)}});}} style={{marginTop:1}}/><span style={{fontSize:12,color:"#475569"}}>{opt}</span></label>);})}
+                    </div>
+                    <TA value={s.currentExtras[q.id]||""} onChange={v=>u({currentExtras:{...s.currentExtras,[q.id]:v}})} placeholder="Additional context…" rows={2}/>
+                  </div>
+                ))}
+                <div style={{border:"2px dashed #a5b4fc",borderRadius:12,padding:13,background:"rgba(238,242,255,0.4)"}}>
+                  <div style={{fontSize:12,fontWeight:700,color:"#4338ca",marginBottom:3}}>💬 Open-Ended Context</div>
+                  <TA value={s.currentFreeText} onChange={v=>u({currentFreeText:v})} placeholder="e.g. 'We use FHIR R4. Key entities: ClaimBundle, MemberProfile…'" rows={4}/>
+                </div>
+                <div style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:13,paddingTop:13,borderTop:"1px solid #f1f5f9"}}>
+                  <Btn v="secondary" onClick={scoreRound} disabled={s.previewLoading||s.roundLoading}>{s.previewLoading?<><Spin/> Scoring…</>:"📊 Score This Round"}</Btn>
+                  <Btn v="secondary" onClick={addNextRound} disabled={s.roundLoading||s.previewLoading||s.loading}>{s.roundLoading?<><Spin/> Generating…</>:`➕ Run Round ${s.clarRounds.length+1}`}</Btn>
+                  {canGenerate&&<Btn v="success" onClick={genAnalysis} disabled={s.loading}>{s.loading?<><Spin/> {s.loadingMsg}</>:`⚡ Generate Analysis (${s.confidence}%)`}</Btn>}
+                </div>
+              </Card>
+            )}
+            {s.roundLoading&&<Card><div style={{display:"flex",alignItems:"center",gap:13}}><Spin size={38}/><div><div style={{fontWeight:700,color:"#1e293b"}}>Generating Round {s.clarRounds.length+1} questions…</div></div></div></Card>}
+          </div>
+        )}
+
+        {/* STEP 3 – Results */}
+        {s.step===3&&s.results&&(
+          <Card>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",flexWrap:"wrap",gap:9,marginBottom:13}}>
+              <div>
+                <div style={{fontSize:17,fontWeight:700,color:"#1e293b",display:"flex",alignItems:"center",gap:8}}>
+                  🧠 Analysis Results
+                  {overallGrade&&(()=>{const gc=GRADE_COLOR[overallGrade]||GRADE_COLOR.C;return <span style={{background:gc.bg,color:gc.fg,border:`1px solid ${gc.border}`,borderRadius:999,padding:"2px 10px",fontSize:13,fontWeight:800,cursor:"pointer"}} onClick={()=>u({activeTab:"scorecard"})} title="Click to view Quality Scorecard">📊 {overallGrade} · {scData?.overallScore}/100</span>})()}
+                </div>
+                <div style={{fontSize:12,color:"#94a3b8"}}>{s.clarRounds.length} round{s.clarRounds.length!==1?"s":""} · {s.confidence}% · {eI} / {eS}</div>
+              </div>
+              <div style={{display:"flex",gap:7,flexWrap:"wrap",alignItems:"center"}}>
+                <Btn v="secondary" onClick={()=>u({step:2})}>← Refine</Btn>
+                <div style={{display:"flex",gap:4,alignItems:"center"}}>
+                  {[["CSV","📋"],["JSON","{ }"],["YAML","≡"]].map(([fmt,icon])=>(<button key={fmt} onClick={()=>handleExport(fmt.toLowerCase())} style={{background:"#f1f5f9",color:"#475569",border:"none",borderRadius:9,padding:"7px 13px",fontSize:12,fontWeight:700,cursor:"pointer",display:"inline-flex",alignItems:"center",gap:5}} onMouseEnter={e=>{e.currentTarget.style.background="#4f46e5";e.currentTarget.style.color="#fff";}} onMouseLeave={e=>{e.currentTarget.style.background="#f1f5f9";e.currentTarget.style.color="#475569";}}>{icon} {fmt}</button>))}
+                </div>
+                <button onClick={()=>downloadInteractiveHTML(s.results,eI,eS,s.confidence,s.clarRounds,s.problems,s.domainContext||"",s.docs||[],s.hfDatasets||[])} style={{background:"#0c4a6e",color:"#7dd3fc",border:"1px solid rgba(125,211,252,0.35)",borderRadius:9,padding:"7px 14px",fontSize:12,fontWeight:700,cursor:"pointer",display:"inline-flex",alignItems:"center",gap:6}} onMouseEnter={e=>{e.currentTarget.style.background="#075985";}} onMouseLeave={e=>{e.currentTarget.style.background="#0c4a6e";}}>🌐 HTML</button>
+                <button onClick={()=>u({showGliner:true})} style={{background:"#064e3b",color:"#6ee7b7",border:"1px solid rgba(110,231,183,0.3)",borderRadius:9,padding:"7px 14px",fontSize:12,fontWeight:700,cursor:"pointer",display:"inline-flex",alignItems:"center",gap:6}} onMouseEnter={e=>{e.currentTarget.style.background="#065f46";}} onMouseLeave={e=>{e.currentTarget.style.background="#064e3b";}}>🤖 GLiNER v2</button>
+                <button onClick={()=>u({showKnowledge:true})} style={{background:"#312e81",color:"#a5b4fc",border:"1px solid rgba(165,180,252,0.3)",borderRadius:9,padding:"7px 14px",fontSize:12,fontWeight:700,cursor:"pointer",display:"inline-flex",alignItems:"center",gap:6}} onMouseEnter={e=>{e.currentTarget.style.background="#3730a3";}} onMouseLeave={e=>{e.currentTarget.style.background="#312e81";}}>📦 Knowledge Pkg</button>
+              </div>
+            </div>
+            <div style={{background:"#1e1b4b",border:"1px solid rgba(196,181,253,0.3)",borderRadius:10,padding:"8px 13px",fontSize:12,color:"#c4b5fd",marginBottom:8,display:"flex",alignItems:"center",gap:8}}>🕸️ <strong>Agent DAG</strong> — interactive topology with execution levels, critical path, and data flow.</div>
+            <div style={{background:"#eef2ff",border:"1px solid #c7d2fe",borderRadius:10,padding:"8px 13px",fontSize:12,color:"#4338ca",marginBottom:8,display:"flex",alignItems:"center",gap:8}}>✏️ <strong>Edit mode</strong> — click any field to edit · hover cards to reveal × · use ＋ to add rows</div>
+            <div style={{display:"flex",flexWrap:"wrap",gap:5,marginBottom:13}}>
+              <Bdg c="sky">{s.results.entities?.entities?.length||0} Entities</Bdg>
+              <Bdg c="green">{s.results.entities?.relationships?.length||0} Relationships</Bdg>
+              <Bdg c="indigo">{s.results.intents?.intents?.length||0} Intents</Bdg>
+              <Bdg c="amber">{s.results.ontology?.ontology?.classes?.length||0} Ontology Classes</Bdg>
+              <Bdg c="rose">{s.results.training?.trainingData?.length||0} Training Examples</Bdg>
+              <Bdg c="slate">{s.results.agents?.agents?.length||0} Agents</Bdg>
+              <Bdg c="purple">{s.results.agentDAG?.nodes?.length||0} DAG Nodes · {s.results.agentDAG?.edges?.length||0} Edges</Bdg>
+              <Bdg c="violet">{s.results.orgAlignment?.changes?.length||0} Org Changes</Bdg>
+              {overallGrade&&<Bdg c="emerald">Quality: {overallGrade} {scData?.overallScore}/100</Bdg>}
+            </div>
+            <div style={{display:"flex",flexWrap:"wrap",marginBottom:13}}>
+              {TABS.map(t=><button type="button" key={t.id} onClick={e=>{e.preventDefault();e.stopPropagation();u({activeTab:t.id});}} style={{background:s.activeTab===t.id?"#4f46e5":"#f1f5f9",color:s.activeTab===t.id?"#fff":"#64748b",border:"none",borderRadius:8,padding:"6px 12px",fontSize:12,fontWeight:700,cursor:"pointer",marginRight:4,marginBottom:4}}>{t.lbl}</button>)}
+            </div>
+            <div style={{maxHeight:"65vh",overflowY:"auto",paddingRight:3}}>
+              {TAB_RENDERERS_MAP[s.activeTab]&&TAB_RENDERERS_MAP[s.activeTab]()}
+            </div>
+          </Card>
+        )}
+
+        {s.loading&&s.step<3&&(
+          <Card><div style={{display:"flex",flexDirection:"column",alignItems:"center",gap:11,padding:24}}><Spin size={40}/><div style={{fontWeight:700,color:"#1e293b"}}>{s.loadingMsg}</div><div style={{fontSize:12,color:"#94a3b8"}}>8-analysis pipeline: Entities · Intents · Ontology · Training · Agents · DAG · Org Alignment · Scorecard</div></div></Card>
+        )}
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.render(<App/>, document.getElementById("root"));
+</script>
+</body>
+</html>

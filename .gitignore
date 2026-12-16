@@ -1,0 +1,17 @@
+.claude/
+__MACOSX
+__pycache__
+.env
+infisical.env
+*.env
+!.env.example
+!env-examples/**
+.idea
+.vscode
+node_modules/
+.venv/
+venv/
+**env/**
+backend/yaml/users.yml
+backend/.python-version
+pgdata

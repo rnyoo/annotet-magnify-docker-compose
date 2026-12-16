@@ -1,0 +1,29 @@
+# Harbor Registry service config
+# Place this file at: harbor-config/registry.yml
+# (same folder as your docker-compose.yml)
+#
+# This configures the Registry container only — not Harbor as a whole.
+# It tells the registry where to store blobs and how to validate
+# auth tokens (by pointing back to harbor-core).
+
+version: 0.1
+
+log:
+  level: info
+
+storage:
+  filesystem:
+    rootdirectory: /storage
+  delete:
+    enabled: true
+
+http:
+  addr: :5000
+  secret: registry-http-secret-change-in-prod
+
+auth:
+  token:
+    issuer: harbor-token-issuer
+    realm: http://harbor-core:8080/service/token
+    rootcertbundle: /etc/registry/root.crt
+    service: harbor-registry

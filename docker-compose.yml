@@ -1,0 +1,158 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-magnify}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-magnify}
+      POSTGRES_DB: ${POSTGRES_DB:-magnify}
+    ports:
+      - "5436:5432"
+    volumes:
+      - ./pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-magnify}"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - annotet
+
+  mag-redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - annotet
+
+  app:
+    build: ./apps/backend
+    restart: unless-stopped
+    ports:
+      - "8008:8000"
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - uploads:/app/uploads
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./infisical.env:/app/infisical.env:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      # redis:
+      #   condition: service_healthy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          'python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen(''http://localhost:8000/health'', timeout=3).status==200 else 1)"',
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    entrypoint: ["/bin/bash", "/app/startup.sh"]
+    command: >
+      sh -c "cd /app && alembic -c backend/alembic.ini upgrade head &&
+             uvicorn backend.main:app --host 0.0.0.0 --port 8000"
+    networks:
+      - annotet
+
+  analysis-worker:
+    build: ./apps/backend
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - uploads:/app/uploads
+      - ./infisical.env:/app/infisical.env:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      # redis:
+      #   condition: service_healthy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    entrypoint: ["/bin/bash", "/app/startup.sh"]
+    command: ["python", "-m", "workers.worker"]
+    networks:
+      - annotet
+
+  build-worker:
+    build: ./apps/backend
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - uploads:/app/uploads
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./infisical.env:/app/infisical.env:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      # redis:
+      #   condition: service_healthy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    entrypoint: ["/bin/bash", "/app/startup.sh"]
+    command: ["python", "-m", "workers.build_worker"]
+    networks:
+      - annotet
+
+  frontend:
+    container_name: mag-frontend
+    build:
+      context: apps/frontend
+      dockerfile: Dockerfile
+      args:
+        - VITE_API_URL=${VITE_API_URL:-http://localhost:8009}
+        - VITE_KEYCLOAK_URL=${VITE_KEYCLOAK_URL:-http://localhost:8083}
+        - VITE_KEYCLOAK_REALM=${VITE_KEYCLOAK_REALM:-annotet}
+        - VITE_KEYCLOAK_CLIENT_ID=${VITE_KEYCLOAK_CLIENT_ID:-magnify-frontend}
+        - VITE_BEAM_URL=${VITE_BEAM_URL:-http://localhost:5173}
+    ports:
+      - "5174:5173"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - VITE_API_URL=${VITE_API_URL:-http://localhost:8009}
+      - VITE_KEYCLOAK_URL=${VITE_KEYCLOAK_URL:-http://localhost:8083}
+      - VITE_KEYCLOAK_REALM=${VITE_KEYCLOAK_REALM:-annotet}
+      - VITE_KEYCLOAK_CLIENT_ID=${VITE_KEYCLOAK_CLIENT_ID:-magnify-frontend}
+      - VITE_BEAM_URL=${VITE_BEAM_URL:-http://localhost:5173}
+    volumes:
+      - kc-themes:/app/dist_keycloak
+    networks:
+      - annotet
+
+volumes:
+  pgdata:
+  uploads:
+  # Shared with the sibling annotet-idp-data-services-docker-compose
+  # stack so Keycloak (which runs there) can read this stack's
+  # frontend-produced keycloakify JAR. `external: true` makes both
+  # compose projects use the SAME underlying Docker volume. Create it
+  # once before either stack comes up: `docker volume create kc-themes`.
+  kc-themes:
+    external: true
+    name: kc-themes
+
+networks:
+  # Same pattern as the volume — annotet network is owned by the IDP
+  # stack and shared here so Magnify's containers can talk to Keycloak,
+  # Postgres, Kong, etc. directly without going through the host port.
+  # The network must exist before this stack comes up:
+  # `docker network create annotet`.
+  annotet:
+    external: true
+    name: annotet
