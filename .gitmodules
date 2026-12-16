@@ -5,4 +5,4 @@
 [submodule "apps/backend"]
 	path = apps/backend
 	url = git@github.com:rnyoo/annotet-magnify-backend.git
-	branch = main
+	branch = alpha
