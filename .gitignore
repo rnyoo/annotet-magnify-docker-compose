@@ -6,6 +6,7 @@ infisical.env
 *.env
 !.env.example
 !env-examples/**
+env/
 .idea
 .vscode
 node_modules/

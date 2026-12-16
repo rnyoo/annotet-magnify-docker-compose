@@ -1,0 +1,8 @@
+[submodule "apps/frontend"]
+	path = apps/frontend
+	url = git@github.com:rnyoo/annotet-magnify-ui.git
+	branch = alpha
+[submodule "apps/backend"]
+	path = apps/backend
+	url = git@github.com:rnyoo/annotet-magnify-backend.git
+	branch = main
