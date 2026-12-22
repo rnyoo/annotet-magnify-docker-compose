@@ -120,6 +120,27 @@ services:
     networks:
       - annotet
 
+  # Data inventory scans of lens sources (apps/backend/workers/inventory_worker.py): read-only discovery of
+  # customer databases, kept off the analysis and build queues. Needs neither docker.sock nor the uploads volume.
+  inventory-worker:
+    build: ./apps/backend
+    restart: unless-stopped
+    env_file:
+      - path: ./env/backend.env
+        required: false
+    volumes:
+      - ./apps/backend:/app
+      - ./infisical.env:/app/infisical.env:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    entrypoint: ["/bin/bash", "/app/startup.sh"]
+    command: ["python", "-m", "workers.inventory_worker"]
+    networks:
+      - annotet
+
   frontend:
     container_name: mag-frontend
     build:
