@@ -128,7 +128,10 @@ services:
     env_file:
       - path: ./env/backend.env
         required: false
+    environment:
+      ENCRYPTION_KEY_FILE: /run/secrets/encryption/encryption.key
     volumes:
+      - ./env/secrets:/run/secrets/encryption
       - ./apps/backend:/app
       - ./infisical.env:/app/infisical.env:ro
     depends_on:
